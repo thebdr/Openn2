@@ -165,12 +165,15 @@ def build_02_em_push_button(db: Database) -> Table:
 
 
 # Zone-cumulative groups (03): per AREA, AND the group's DB members -> a 02_COM."AREA n <LABEL>" coil.
-# Each group is ONE signal type -> ONE DB, so nameOfDB is scalar and the iterator is sized exactly.
+# Each group is ONE signal type -> ONE DB, so nameOfDB is scalar and the iterator is sized exactly. The labels are
+# the real FVT program's on the 1518F (read back 2026-10-28, [[C-052]]: `PB` / `FDB` until then).
+E_STOP_PUSHBUTTONS = "E-STOP_PUSHBUTTONS"
+CONTACTOR_FEEDBACKS = "CONTACTOR_FEEDBACKS"
 ZONE_GROUPS = [
-    ("PB",              ("E1/2", "E")),  # always (every area has push buttons; E = the single-row form)
-    ("FDB",             ("KQ",)),       # always (every area has contactor feedback)
-    ("SAFETY_BREAKERS", ("B1/2",)),     # only when the area has a breaker
-    ("DOORS",           ("DI1/2", "DI")),  # only when the area has a door safety input (DI = the one-row door)
+    (E_STOP_PUSHBUTTONS,  ("E1/2", "E")),  # always (every area has push buttons; E = the single-row form)
+    (CONTACTOR_FEEDBACKS, ("KQ",)),       # always (every area has contactor feedback)
+    ("SAFETY_BREAKERS",   ("B1/2",)),     # only when the area has a breaker
+    ("DOORS",             ("DI1/2", "DI")),  # only when the area has a door safety input (DI = the one-row door)
 ]
 
 
@@ -299,9 +302,9 @@ def build_04_estop(db: Database) -> Table:
     breakers + encoder; the template keeps this network's T#10s FB delay, vs T#150ms on the others);
     else doors+breakers -> TT05, breakers-only -> TT04, doors-only -> TT03, bare -> TT02 (Emergency
     STOP, reset required). TT01 ('Safety STOP', reset-not-required / ACK_NEC=FALSE) is reserved for the
-    future. Per area: the 02_COM PB/FDB cumulatives (always) + DOORS/SAFETY_BREAKERS (only when the
-    area has them), the 05_EM_STATE Q/Q_DELAYED/RESET state members + the per-area POWER ENABLED coil, and
-    the sorter's encoder-healthy SPEED_STATE_REC member (TT06 only) - of its own sorter, `_sorter_nn` ([[C-040]]).
+    future. Per area: the 02_COM E-STOP_PUSHBUTTONS/CONTACTOR_FEEDBACKS cumulatives (always - in the template's
+    PB/FDB slots) + DOORS/SAFETY_BREAKERS (only when the area has them), the 05_EM_STATE Q/Q_DELAYED/RESET state
+    members + the per-area POWER ENABLED coil, and the sorter's encoder-healthy SPEED_STATE_REC member (TT06 only) - of its own sorter, `_sorter_nn` ([[C-040]]).
     TT06 references the area's DOORS and SAFETY_BREAKERS: a sorter area missing either gets NO row and a blocking
     `blk_estop_sorter_incomplete` FAIL naming it - an empty symbol slot would make the block generation refuse
     the whole block (FVT 2026-10-18: AREA 1, doorless, flagged sorter)."""
@@ -338,8 +341,8 @@ def build_04_estop(db: Database) -> Table:
             template_type=tt,
             **{"instanceOf-F_ESTOP1": f"ESTOP_{area}"},
             NetworkComment=f"{area} ESTOP",
-            **{"02_COM.{matrix_area} PB": f"{area} PB"},          # raw-area: matches the 03 02_COM members
-            **{"02_COM.{matrix_area} FDB": f"{area} FDB"},
+            **{"02_COM.{matrix_area} PB": f"{area} {E_STOP_PUSHBUTTONS}"},    # raw-area: matches the 03 02_COM
+            **{"02_COM.{matrix_area} FDB": f"{area} {CONTACTOR_FEEDBACKS}"},  # members; the template's slot names
             **{"05_EM_STATE.{matrix_area}_Q": f"{area} Q"},       # UNPADDED area, consistent with 02_COM + 05
             **{"05_EM_STATE.{matrix_area}_Q_DELAYED": f"{area} Q_Delayed"},
             **{"05_EM_STATE.{matrix_areas.1}_RESET": f"{area} RESET"},
