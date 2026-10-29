@@ -59,6 +59,12 @@ IF_-sheet insert, no ph200 fill) into a sandbox and compares it with the referen
       * the TIA Portal version (C-049, 2026-10-27, user: "we should be able to set the tia version in PL5"): every
         SimaticML document PL5 writes is stamped with the project's `tia_version` (the builtin V20 here), the
         reference's with V18 - a PL5 stamp equal to the setting is read as V18, counted; any other stamp differs
+      * the area's reset request (C-054, 2026-10-29, user): the 04_ESTOP template v1.2 wires every network's ESTOP1
+        ACK_REQ to the new 05_EM_STATE member `<area> AWAITING RESET` (after POWER ENABLED) - the name
+        `TEMPLATE--v1.1--04_ESTOP` read as v1.2 (counted with the renames), the shipped v1.2 checked against Shared's;
+        the slot `05_EM_STATE.{matrix_area}_AWAITING_RESET` (the CreationInfo CSV, software_blocks' key lists,
+        software_block_members) and the member (db_members, 05_EM_STATE.xml) dropped from the PL5 side once its value
+        is the row's / a reference area's `<area> AWAITING RESET` (counted) - any other value is left, a difference
 The verdict is the EXIT CODE (0 = parity): the policy lives in the command, not in log prose.
 
 Run:         <python> scripts/parity_vs_pl4.py
@@ -198,7 +204,8 @@ _TEMPLATE_RENAMES = (("Clock 1Hz", "Clock_1Hz"),          # (old, new): the inte
 _MEMBER_RENAMES = ((" POWER_CUT", " POWER ENABLED"),)      # the 05_EM_STATE power coil, renamed 2026-10-18 (user)
 _PB_TEMPLATE = ("TEMPLATE--v1.2--02_EM Push Button", "TEMPLATE--v1.3--02_EM Push Button")   # (old, new) 2026-10-18
 _CM_TEMPLATE = ("TEMPLATE--v1.1--00_Only for Commissioning", "TEMPLATE--v1.2--00_Only for Commissioning")  # C-042
-_RENAMED = _TEMPLATE_RENAMES + _MEMBER_RENAMES + (_PB_TEMPLATE, _CM_TEMPLATE)
+_ES_TEMPLATE = ("TEMPLATE--v1.1--04_ESTOP", "TEMPLATE--v1.2--04_ESTOP")                                   # C-054
+_RENAMED = _TEMPLATE_RENAMES + _MEMBER_RENAMES + (_PB_TEMPLATE, _CM_TEMPLATE, _ES_TEMPLATE)
 
 
 _ENGINEERING_RX = re.compile(r'<Engineering version="(V\d+)"')
@@ -258,7 +265,7 @@ SANCTIONED = {"transfer_area_rows": 0, "tag_table_xml": 0, "interface_descriptio
               "device_types_copy": 0, "signal_paths_page": 0, "areas_table": 0, "renamed_tags": 0, "em_state_comments": 0,
               "pb_template": 0, "pb_rows": 0, "dr_channel_params": 0, "cm_template": 0, "cm_rows": 0, "cm_db": 0, "cm_db_rows": 0,
               "cm_db_numbers": 0, "cm_coverage": 0, "tia_version": 0, "web_app_files": 0, "encoder_members": 0,
-              "pw_bypass": 0}
+              "pw_bypass": 0, "es_template": 0, "awaiting_reset": 0}
 _SIGNAL_PATHS = "ProjectDocumentation/Reports/io_signal_paths.html"
 _DEVICE_TYPES_COPY = _WORKSPACE + "Devices & networks/DeviceTypesDatabase.csv"
 _SHARED_DEVICE_TYPES = os.path.join(REPO, "Shared", "HardwareConfigBuilderData", "DeviceTypesDatabase.csv")
@@ -713,6 +720,78 @@ def _drop_pw_bypass(rel: str, data: bytes) -> bytes:
     return text.encode("utf-8")
 
 
+# --- C-054: the area's reset request (04_ESTOP template v1.2 + the 05_EM_STATE member) ------------------------------ #
+_ES_BLOCK = "04_ESTOP"
+_ES_SLOT, _ES_Q = "05_EM_STATE.{matrix_area}_AWAITING_RESET", "05_EM_STATE.{matrix_area}_Q"
+_ES_SHIPPED = _WORKSPACE + "Templates/" + _ES_TEMPLATE[1] + ".xml"
+_ES_RETIRED = _WORKSPACE + "SoftwareBlocks/CreationInfo/Templates/" + _ES_TEMPLATE[0] + ".xml"
+_ES_SHARED = os.path.join(REPO, "Shared", "Templates", "Tia Portal Software Blocks", _ES_TEMPLATE[1] + ".xml")
+_AWAITING = " AWAITING RESET"
+
+
+def _awaiting_reset(q_value: str) -> str:
+    """`<area> AWAITING RESET` of a 04_ESTOP row, from its `<area> Q` cell - None when that cell names no area."""
+    return q_value[:-2] + _AWAITING if q_value.endswith(" Q") else None
+
+
+def _drop_awaiting_reset(rel: str, data: bytes) -> bytes:
+    """PL5's reset request out of the compared files (C-054): the 04_ESTOP slot `_ES_SLOT` - the CreationInfo CSV's
+    column, software_blocks' key lists, software_block_members' key - where its value is the row's `<area> AWAITING
+    RESET`, and the member `<area> AWAITING RESET` of every reference area (db_members' rows, 05_EM_STATE.xml's
+    members); counted. Any other value is left - a difference."""
+    import json
+    name = os.path.basename(rel)
+    if name == _EM_STATE_DB + ".xml" or name == "db_members.csv":
+        text = data.decode("utf-8")
+        for member in (_awaiting_reset(m) for m in _ref_members(_EM_STATE_DB)):
+            if member is None:
+                continue
+            if name == "db_members.csv":
+                rx = rf"^[^,\r\n]*,{re.escape(_EM_STATE_DB)},{re.escape(member)},[^\r\n]*\r?\n"
+                text, n = re.subn(rx, "", text, flags=re.MULTILINE)
+            else:
+                text, n = re.subn(rf'\s*<Member Name="{re.escape(member)}".*?</Member>', "", text, flags=re.DOTALL)
+            SANCTIONED["awaiting_reset"] += n
+        return text.encode("utf-8")
+    if name not in (_ES_BLOCK + ".csv", "software_blocks.csv", "software_block_members.csv") \
+            or _ES_SLOT.encode() not in data:
+        return data
+    bom, sep, rows = _csv_lines(data)
+    lines = data.decode("utf-8")[len(bom):].split(sep)
+    out, at = [], None
+    for line, cells in zip(lines, rows):
+        new = None
+        if name == _ES_BLOCK + ".csv" and cells[:1] == ["%"] and f"!!{_ES_SLOT}$$" in cells:
+            at, q_at = cells.index(f"!!{_ES_SLOT}$$"), cells.index(f"!!{_ES_Q}$$")
+            new = cells[:at] + cells[at + 1:]
+        elif name == _ES_BLOCK + ".csv" and cells[:1] == ["@"] and at is not None and len(cells) > at \
+                and cells[at] == _awaiting_reset(cells[q_at]):
+            new = cells[:at] + cells[at + 1:]
+        elif name == "software_blocks.csv" and len(cells) == 6 and cells[1] == _ES_BLOCK:
+            lists = [json.loads(c) for c in cells[4:6]]
+            if all(_ES_SLOT in keys for keys in lists):
+                new = cells[:4] + [json.dumps([k for k in keys if k != _ES_SLOT], ensure_ascii=False,
+                                              separators=(",", ":")) for keys in lists]
+        elif name == "software_block_members.csv" and len(cells) == 4 and cells[1] == _ES_BLOCK:
+            values = json.loads(cells[3])
+            if _ES_SLOT in values and values[_ES_SLOT] == _awaiting_reset(values.get(_ES_Q, "")):
+                del values[_ES_SLOT]
+                new = cells[:3] + [json.dumps(values, ensure_ascii=False, sort_keys=True, separators=(",", ":"))]
+        if new is None:
+            out.append(line)
+            continue
+        SANCTIONED["awaiting_reset"] += 1
+        out.append(_csv_join("", "", [new]).decode("utf-8"))
+    return (bom + sep.join(out)).encode("utf-8")
+
+
+def _check_es_template(path: str, label: str) -> list:
+    """The shipped v1.2 04 template (C-054) - the reference ships v1.1: its header-less body is Shared's v1.2."""
+    body, _h = _strip_header(open(path, "rb").read().decode("utf-8"))
+    original, _h = _strip_header(open(_ES_SHARED, "rb").read().decode("utf-8"))
+    return [] if body == original else [f"{label}: the shipped {_ES_TEMPLATE[1]}.xml differs from Shared's"]
+
+
 def _is_tag_table_xml(rel: str) -> bool:
     """A PL5 `<PLC>/PLC tags/<Table>.xml` (contract §9.1, since 2026-10-09) - the sanctioned new surface."""
     if not rel.startswith(_WORKSPACE) or not rel.lower().endswith(".xml"):
@@ -877,6 +956,10 @@ def compare(a_root: str, b_root: str, label: str) -> list:
             diffs += _check_pb_template(path, label)
             SANCTIONED["pb_template"] += 1
             continue
+        if rel == _ES_SHIPPED:                         # the v1.2 04 template (C-054): checked against Shared's
+            diffs += _check_es_template(path, label)
+            SANCTIONED["es_template"] += 1
+            continue
         if rel.startswith(_WORKSPACE) and "/Web applications/" in rel:   # C-050: PL5-only, checked
             if rel.endswith("/webapp.manifest.csv"):
                 diffs += _check_web_app(os.path.dirname(path), label)
@@ -897,6 +980,8 @@ def compare(a_root: str, b_root: str, label: str) -> list:
         del a[_PB_RETIRED]
     if SANCTIONED["cm_template"] and _CM_RETIRED in a:  # the reference's v1.1 00 template: retired by v1.2
         del a[_CM_RETIRED]
+    if SANCTIONED["es_template"] and _ES_RETIRED in a:  # the reference's v1.1 04 template: retired by v1.2
+        del a[_ES_RETIRED]
     for rel in sorted(set(a) | set(b)):
         if rel not in a:
             diffs.append(f"{label}: PL5-only file {rel}")
@@ -921,8 +1006,9 @@ def compare(a_root: str, b_root: str, label: str) -> list:
                 diffs.append(f"{label}: no #!openn header: {rel}")
         da = _norm_text(_renumber_after_cm_db(rel, _commissioning_v12(rel, _unpad_push_buttons(
             rel, _drop_em_state_comments(rel, _encoder_members(rel, open(a[rel], "rb").read()), pl5=False)))))
-        db = _norm_text(_drop_pw_bypass(rel, _drop_cm_db(rel, _drop_em_state_comments(rel, _restamp_renamed_rows(
-            rel, _drop_interface_descriptions(rel, _strip_dr_params(rel, _drop_transfer_areas(rel, raw_b)))), pl5=True))))
+        db = _norm_text(_drop_awaiting_reset(rel, _drop_pw_bypass(rel, _drop_cm_db(rel, _drop_em_state_comments(
+            rel, _restamp_renamed_rows(rel, _drop_interface_descriptions(rel, _strip_dr_params(
+                rel, _drop_transfer_areas(rel, raw_b)))), pl5=True)))))
         if da != db:
             diffs.append(f"{label}: bytes differ: {rel}")
     return diffs
@@ -989,7 +1075,9 @@ def main() -> int:
               f"SimaticML stamp(s) of the tia_version setting read as V18; C-050: {SANCTIONED['web_app_files']} "
               f"web application file(s) checked against their manifest; C-053: "
               f"{SANCTIONED['encoder_members']} encoder slot(s) read as the declared member, "
-              f"{SANCTIONED['pw_bypass']} PW-node bypass mention(s) dropped)")
+              f"{SANCTIONED['pw_bypass']} PW-node bypass mention(s) dropped; C-054: {SANCTIONED['es_template']} "
+              f"v1.2 04 template checked against Shared, {SANCTIONED['awaiting_reset']} AWAITING RESET slot / "
+              f"member mention(s) dropped)")
         return 0
 
 

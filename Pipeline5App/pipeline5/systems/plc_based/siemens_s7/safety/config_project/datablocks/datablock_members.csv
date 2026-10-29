@@ -25,6 +25,7 @@ PROFINET_NODES_WARNING,{$profinet_name} {$profinet_ip},row where $script_type = 
 05_EM_STATE,{$area} Q_Delayed,area in unique($matrix_areas),Bool,,false,true,true,true,false,the area's emergency-stop state (delayed)
 05_EM_STATE,{$area} RESET,area in unique($matrix_areas),Bool,,false,true,true,true,false,the area's emergency-stop reset (acknowledge)
 05_EM_STATE,{$area} POWER ENABLED,area in unique($matrix_areas),Bool,,false,true,true,true,false,cumulative of all the causes that contribute to the area's safety cut
+05_EM_STATE,{$area} AWAITING RESET,area in unique($matrix_areas),Bool,,false,true,true,true,false,the area waits for its emergency-stop reset (its ESTOP1's ACK_REQ)
 05_EM_STATE,SORTER_{$nn:02d}_NOT_RUNNING,nn in unique($index) where $script_type = 'N1/2',Bool,,false,true,true,true,false,the sorter is stopped (standstill from its speed control)
 99_Commissioning,RESET_VIA_TIA,,Bool,,false,true,true,true,false,Used for emergency reset during commissioning,
 99_Commissioning,{$profinet_name} {$profinet_ip},"node in unique($profinet_name) where $script_type in ['PA','PW']",Bool,,false,true,true,true,false,,NodesNotInstalled
