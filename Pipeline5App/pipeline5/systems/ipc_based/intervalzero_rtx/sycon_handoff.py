@@ -139,7 +139,10 @@ PORT_SUBMODULES = {
 # A chute stack light (device -VE01 / -VE02) takes 8 output bytes + PQI whatever bytes its lamps' addresses span
 # (user 2026-11-16, IO0030 R0.2: "in tutte le IFM che hanno una lampada connessa con descrizione VE01 o VE02 ...
 # un modulo da 8byte output + PQI"; the list's cover: "Chute stack lights (VE01/VE02): 8 byte output + PQI")
+# - on a CHUTE list only (its file name says Chute): the conveyors keep their 2-byte stack lights (user 2026-11-25,
+# IO0013 Conveyors LOWER: "2 Byte on conveyors")
 STACK_LIGHT_DEVICES = ("-VE01", "-VE02")
+STACK_LIGHT_LIST_WORD = "CHUTE"
 STACK_LIGHT_SUBMODULE = "IO-Link Out  8 Byte + PQI"
 PORT_RE = re.compile(r"^X(\d{1,2})$", re.I)
 BIT_RE = re.compile(r"^([IQ])\.(\d+)\.(\d+)\.(\d+)$", re.I)
@@ -504,7 +507,12 @@ def symbolic_name(rule, row, ip="") -> str:
     return "%03d" % int(node) + ("_" + text if text else "")
 
 
-def build(rows, dtd: dict, update_time_ms=DEFAULT_UPDATE_TIME_MS, card: int = 1) -> tuple:
+def is_chute_list(source_label) -> bool:
+    """The I/O List is a chute list (its file name - the handoff's source label - says Chute)."""
+    return STACK_LIGHT_LIST_WORD in str(source_label or "").upper()
+
+
+def build(rows, dtd: dict, update_time_ms=DEFAULT_UPDATE_TIME_MS, card: int = 1, stack_lights_8_byte=False) -> tuple:
     """(stations, modules, findings) from staged I/O List rows (dicts with the canonical columns), in order, for
     the cifX card `card` (1-based, `cards_of`): its controller and the stations on its PROFINET network; every
     station gets `update_time_ms` as its PROFINET updating time."""
@@ -614,7 +622,8 @@ def build(rows, dtd: dict, update_time_ms=DEFAULT_UPDATE_TIME_MS, card: int = 1)
                 text = port_submodule(size_in, size_out, do)
                 devices = sorted({str(r.get("device") or r.get("location") or "").strip() for r in prow
                                   if str(r.get("device") or r.get("location") or "").strip()})
-                if any(d.upper() in STACK_LIGHT_DEVICES for d in devices) and size_in <= 1 and size_out and not do:
+                if (stack_lights_8_byte and any(d.upper() in STACK_LIGHT_DEVICES for d in devices)
+                        and size_in <= 1 and size_out and not do):
                     text = STACK_LIGHT_SUBMODULE
                 if not text:
                     findings.append(_f("sycon_port_footprint_unknown", "WARN", "station %r port %s: %d input, %d output "
@@ -799,7 +808,8 @@ def project(rows, out_dir: str, dtd_path: str | None = None, source_label: str =
     numbers = [card] if card else ([c["card"] for c in cards_of(rows, dtd)] or [1])
     cards, findings, seen = [], [], set()
     for n in numbers:
-        stations, modules, card_findings = build(rows, dtd, update_time_ms, card=n)
+        stations, modules, card_findings = build(rows, dtd, update_time_ms, card=n,
+                                                 stack_lights_8_byte=is_chute_list(source_label))
         if any(f.type == "sycon_no_card" for f in card_findings):
             # C-044 refute round 1: a card the list does not have got a folder with an empty table - a stray
             # HilscherIOCard<n> the GUI then showed as a broken card; the FAIL alone now, nothing written
