@@ -18,9 +18,13 @@ PAGE = ("index.html", "app.js", "app.css", "icons.svg")
 PAGE_BUDGET = 500 * 1024          # what every browser loads besides the project's data (user 2026-11-06; 120 KB before)
 MOCK_BUDGET = 24 * 1024           # the dev preview's simulator, loaded only on a local host
 READ_ONLY = {"Api.Login", "Api.Logout", "Api.Browse", "PlcProgram.Read", "PlcProgram.Browse",
-             # a PROFINET node's diagnostics on newer firmware (js/71_nodediag.js) - reads that need read_diagnostics
-             "Project.ReadLanguages", "Modules.Browse", "Modules.ReadStatus", "Alarms.Browse"}
-NAMESPACES = {"http://www.w3.org/2000/svg"}
+             # a PROFINET node's and the CPU's diagnostics on newer firmware (js/71_nodediag.js, js/72_cpudiag.js) -
+             # reads that need read_diagnostics
+             "Project.ReadLanguages", "Modules.Browse", "Modules.ReadStatus", "Alarms.Browse", "DiagnosticBuffer.Browse"}
+# XML namespace names, never fetched: SVG's, and the Excel export's (js/05_xlsx.js builds every one from this base)
+NAMESPACES = {"http://www.w3.org/2000/svg", "http://schemas.openxmlformats.org/"}
+# the lists that filter by a regular expression and export what it shows (user 2026-11-19); custom data exports only
+FILTERED = ("js/61_lists.js", "js/64_faults.js", "js/71_nodediag.js", "js/72_cpudiag.js")
 
 
 def _files():
@@ -187,6 +191,27 @@ def test_every_kind_icon_is_drawn():
     svg = _text(_files(), "icons.svg")
     for kind in config.load_webui_kinds():
         ok(f'<symbol id="{kind["icon"]}"' in svg, f"device_kinds.csv {kind['kind']}: icons.svg#{kind['icon']}")
+    views = re.findall(r'SD\.view\("([a-z]+)", \{[^}]*?\bicon: "([a-z]+)"', _text(_files(), "app.js"))
+    ok(len(views) >= 10, f"{len(views)} views found")
+    for view, icon in views:
+        ok(f'<symbol id="{icon}"' in svg, f"view {view}: icons.svg#{icon}")
+
+
+def test_filters_and_exports():
+    """[[C-050]] (user 2026-11-19): every list of FILTERED filters by one regular expression (SD.regexFilter) and
+    exports what it shows (SD.exportButtons, Excel or csv); custom data exports. The Excel writer builds its namespace
+    names from one base, and writes text cells only (inline strings: an FLD's "=" never a formula). The workbooks
+    themselves are checked by opening them (evidence)."""
+    js = _text(_files(), "app.js")
+    for name in FILTERED:
+        part = _part(js, name)
+        ok("SD.regexFilter(" in part and "SD.exportButtons(" in part, f"{name}: a regex filter and the exports")
+    ok("SD.exportButtons(" in _part(js, "js/66_custom.js"), "custom data exports")
+    ok('new RegExp(source, "i")' in _part(js, "js/00_util.js"), "one pattern, case-insensitive")
+    xlsx = _part(js, "js/05_xlsx.js")
+    eq(re.findall(r'"(https?://[^"]*)"', xlsx), ["http://schemas.openxmlformats.org/"], "one namespace base")
+    eq(re.findall(r'\bt=\\"([a-zA-Z]+)\\"', xlsx), ["inlineStr"], "every cell an inline string")
+    ok("<f>" not in xlsx and "<v>" not in xlsx, "no formula, no value cell")
 
 
 if __name__ == "__main__":
@@ -203,4 +228,5 @@ if __name__ == "__main__":
         ("the_plant_keys_it_reads_exist", test_the_plant_keys_it_reads_exist),
         ("the_positions_round_trip", test_the_positions_round_trip),
         ("every_kind_icon_is_drawn", test_every_kind_icon_is_drawn),
+        ("filters_and_exports", test_filters_and_exports),
     ]))

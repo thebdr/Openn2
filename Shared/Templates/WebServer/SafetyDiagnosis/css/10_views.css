@@ -25,6 +25,11 @@
 .toolbar input[type=search], .toolbar select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel); color: var(--fg); min-width: 0; }
 .toolbar input[type=search] { flex: 1 1 220px; }
+.rxbox { flex: 1 1 240px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rxbox input[type=search] { flex: none; width: 100%; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.rxbox .note { margin: 0; }
+.stamp { white-space: nowrap; }
+@media (max-width: 599px) { .stamp { white-space: normal; overflow-wrap: normal; word-break: normal; min-width: 9.4em; } }
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel); cursor: pointer; text-decoration: none; color: var(--fg); }
 .btn:hover { background: var(--hover); } .btn[disabled] { opacity: .5; cursor: default; }

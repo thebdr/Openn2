@@ -65,11 +65,6 @@ var SD = window.SD = window.SD || {};
   SD.byText = function (key) {
     return function (a, b) { return String(a[key] || "").localeCompare(String(b[key] || ""), "en", { numeric: true }); };
   };
-  SD.matches = function (needle, fields) {
-    if (!needle) { return true; }
-    var hay = fields.join(" ").toLowerCase();
-    return needle.toLowerCase().split(/\s+/).every(function (word) { return hay.indexOf(word) >= 0; });
-  };
   // the layout filter: regular expressions, one per line (CRLF or LF), case-insensitive. A line that does not
   // compile is reported, not applied; no pattern = everything passes.
   SD.patterns = function (text) {
@@ -101,6 +96,52 @@ var SD = window.SD = window.SD || {};
     link.click();
     document.body.removeChild(link);
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  };
+  // a list's filter (user 2026-11-19): one regular expression, case-insensitive, kept in this browser per list.
+  // A pattern that does not compile is reported and not applied. -> {node, test(fields), on(fn)}
+  SD.regexFilter = function (ctx, key, what) {
+    var store = "pl5-filter-v1:" + (ctx.plant.meta.project || ctx.plant.app.name) + ":" + key, re = null, fns = [];
+    var input = SD.el("input", { type: "search", spellcheck: "false", placeholder: "Filter - regular expression",
+      "aria-label": "Filter, a regular expression", title: "A regular expression over " + what + ", case-insensitive: "
+      + "e.g. ES-00(1|2) or ^=TRIC or wire break|failure" });
+    var bad = SD.el("span", { cls: "note err", hidden: true });
+    try { input.value = localStorage.getItem(store) || ""; } catch (e) { input.value = ""; }
+    function compile() {
+      var source = input.value.trim();
+      re = null;
+      bad.hidden = true;
+      if (!source) { return; }
+      try { re = new RegExp(source, "i"); } catch (e) { bad.textContent = "Filter not applied: " + e.message; bad.hidden = false; }
+    }
+    compile();
+    input.addEventListener("input", SD.debounce(function () {
+      compile();
+      try { localStorage.setItem(store, input.value); } catch (e) { /* this browser keeps no filter */ }
+      fns.forEach(function (fn) { fn(); });
+    }, 150));
+    return { node: SD.el("span", { cls: "rxbox" }, [input, bad]), active: function () { return !!re; },
+      test: function (fields) { return !re || fields.some(function (f) { return f !== undefined && f !== null && f !== "" && re.test(String(f)); }); },
+      on: function (fn) { fns.push(fn); } };
+  };
+  // the exports (user 2026-11-19): table() -> {head, rows} of texts, saved as an Excel workbook (every cell a text,
+  // so an FLD's leading "=" is never a formula, whatever Excel's list separator) or as csv (UTF-8 + BOM, CRLF)
+  SD.exportButtons = function (ctx, what, table) {
+    function save(ext) {
+      var t = table(), d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+      var name = [ctx.plant.meta.project || ctx.plant.app.name, what, "" + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-"
+        + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds())].join("_").replace(/[^\w.-]+/g, "-") + "." + ext;
+      var rows = [t.head].concat(t.rows).map(function (r) { return r.map(function (v) { return v === undefined || v === null ? "" : String(v); }); });
+      if (ext === "csv") { SD.download(name, "﻿" + rows.map(SD.csvRow).join("\r\n") + "\r\n", "text/csv;charset=utf-8"); }
+      else { SD.download(name, SD.xlsx(what, rows[0], rows.slice(1)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); }
+    }
+    return [SD.btn({ title: "Save what the filter shows as an Excel workbook", on: { click: function () { save("xlsx"); } } }, "Excel"),
+      SD.btn({ title: "Save what the filter shows as csv", on: { click: function () { save("csv"); } } }, "CSV")];
+  };
+  // an ISO 8601 time stamp (UTC, up to nanoseconds) -> local "YYYY-MM-DD HH:MM:SS.mmm"; not a date -> as given
+  SD.stamp = function (iso) {
+    var d = new Date(String(iso || "").replace(/(\.\d{3})\d+/, "$1")), p = function (n, w) { return ("000" + n).slice(-(w || 2)); };
+    return isNaN(d) ? String(iso || "") : d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":"
+      + p(d.getMinutes()) + ":" + p(d.getSeconds()) + "." + p(d.getMilliseconds(), 3);
   };
   SD.debounce = function (fn, ms) {
     var timer = null;

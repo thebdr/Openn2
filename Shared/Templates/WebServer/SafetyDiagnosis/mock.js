@@ -8,8 +8,8 @@
 // watch); &unknown=1 makes one area member unknown to the CPU; &fail=lost drops the link from 6 s to 16 s;
 // &fail=rights refuses every read. The node diagnostics: by default the CPU is at firmware V4.1 (Modules.Browse /
 // ReadStatus, Alarms.Browse, Project.ReadLanguages: the failed node unreachable, one node with a module's wire
-// break, one needing maintenance, the not-installed ones deactivated); &fw=3.1 has Alarms.Browse only; &fw=2.9
-// none of them, like the 1518F.
+// break, one needing maintenance, the not-installed ones deactivated, 240 diagnostics buffer entries); &fw=3.1 has
+// Alarms.Browse and DiagnosticBuffer.Browse only, like the 1518F since 2026-11-19; &fw=2.9 none of them.
 (function (SD) {
   "use strict";
   var started = Date.now(), tokens = {}, nextToken = 0, stats = { requests: 0, logins: 0, reads: 0 };
@@ -230,7 +230,7 @@
 
     // --- the hardware configuration and the CPU's diagnostics (S7-1500 FW V3.1 / V4.1 methods) ---------- //
     var fw = parseFloat(params.get("fw") || "4.1"), methods = ["Api.Browse", "Api.Login", "Api.Logout", "PlcProgram.Browse", "PlcProgram.Read"];
-    if (fw >= 3.1) { methods.push("Alarms.Browse", "Project.ReadLanguages"); }
+    if (fw >= 3.1) { methods.push("Alarms.Browse", "DiagnosticBuffer.Browse", "Project.ReadLanguages"); }
     if (fw >= 4.1) { methods.push("Modules.Browse", "Modules.ReadStatus"); }
     var hw = {}, devId = {}, cpu = plant.nodes.filter(function (n) { return n.ip === plant.plc.ip; })[0];
     function notInstalled(n) { return (n.members || []).some(function (m) { return m.role === "not_installed" && hash(m.var) % 5 === 0; }); }
@@ -276,7 +276,7 @@
         return hw[p.hwid] ? { result: { nodes: [entry(p.hwid, kidsOf(p.hwid))] } } : { error: { code: 1100, message: "Invalid hardware identifier" } };
       },
       "Modules.ReadStatus": readStatus,
-      "Alarms.Browse": function () {
+      "Alarms.Browse": function (p) {
         var list = [];
         Object.keys(hw).forEach(function (k) {
           var own = problem(hw[k]);     // one alarm for a failed device, one for a module's own error
@@ -287,7 +287,21 @@
         });
         list.push({ id: "9999", alarm_number: 5, status: "incoming", timestamp: new Date(started).toISOString(), producer: "program_alarm",
           alarm_text: "Simulated program alarm", info_text: "" });
-        return { result: { entries: list, last_modified: new Date(started).toISOString(), count_current: list.length, count_max: 5000, language: "en-US" } };
+        return { result: { entries: list.slice(0, p.count === undefined ? 50 : p.count), last_modified: new Date(started).toISOString(),
+          count_current: list.length, count_max: 5000, language: "en-US" } };
+      },
+      "DiagnosticBuffer.Browse": function (p) {      // newest first, like the CPU
+        var texts = [["IO device failure", "the IO device cannot be reached"], ["Return of IO device", "the IO device is reachable again"],
+          ["Channel 3: wire break", "the channel's wire is broken"], ["CPU changes from STOP to RUN mode", "communication initiated request: WARM RESTART"]];
+        var list = [];
+        for (var i = 0; i < 240; i += 1) {
+          var n = plant.nodes[hash("b" + i) % plant.nodes.length], t = texts[i % 9 === 0 ? 3 : hash("t" + i) % 3];
+          list.push({ timestamp: new Date(started - i * 37000).toISOString().replace("Z", "511854Z"), status: i % 2 ? "outgoing" : "incoming",
+            short_text: t[0] + " - " + n.name, long_text: t[0] + ": " + t[1] + " - " + n.name + " (" + n.ip + ")", help_text: i % 2 ? "" : "Check the device.",
+            event: { textlist_id: 2, text_id: 14000 + i % 50 } });
+        }
+        return { result: { entries: list.slice(0, p.count === undefined ? 50 : p.count), last_modified: new Date(started).toISOString(),
+          count_current: list.length, count_max: 3200, language: "en-US" } };
       }
     };
 

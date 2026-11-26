@@ -36,7 +36,10 @@ and is not a safety function.
 - **User management**, the anonymous user ("Everybody" on firmware V2.9, "Anonymous" from V3.1): tick
   **Read tags** and **Open user-defined web pages** only. The page logs in as this user with its empty
   password, so it carries no secret. On firmware V3.1 or later, also tick **Query diagnostics** for a node's
-  diagnostics from the CPU (below).
+  diagnostics and the CPU diagnostics view (below). Leave every other right unticked: anyone who can reach the CPU
+  holds the anonymous user's rights, with or without the page. Check again after a firmware update. After the FVT
+  1518F's update to V3.1 (2026-11-19), its anonymous user also had **Change operating mode** (STOP without a password),
+  **Back up PLC**, read files and read watch tables.
 - A **deploy user** for OP5's upload, with **Manage user-defined web pages**. Its password is typed at
   each upload and never stored.
 - Download the hardware configuration, then check that the collective F-signature is unchanged.
@@ -73,6 +76,34 @@ and is not a safety function.
 - In the **Devices** lists, the locate button (**Show on layout**) opens the device's tab, zooms the drawing
   onto it and makes it pulse; a device without a position is shown in the schematic.
 
+## Filters and exports
+
+- The **Devices** lists, **Active faults**, both tabs of **CPU diagnostics** and a node's alarms each have a
+  **Filter**: one regular expression, matched without case against what the row shows. On a device that means its
+  state, FLD, name, IP, description, areas, diagnosis bits and node; on an alarm its time, status, producer, number and
+  texts. Examples: `^=ES-00(1|2)`, `wire break|failure`, `n00(29|30)-`. A pattern that does not compile is reported
+  under the box and not applied. Each list remembers its filter in this browser.
+- **Excel** and **CSV** save what the filter shows: the rows in view, with the live state at that moment. **Custom
+  data** saves the cells on screen. The file is named `<project>_<list>_<date>-<time>`.
+  - **Excel** (.xlsx): every cell is text, so an FLD's leading `=` is never read as a formula. The header row is
+    frozen and has Excel's filter buttons.
+  - **CSV**: UTF-8 with a BOM, comma-separated, CRLF line ends, for scripts and tools. Excel opens a CSV with its own
+    list separator, which is `;` in an Italian locale, and reads a cell starting with `=` as a formula, so open the
+    Excel file in Excel instead.
+
+## CPU diagnostics
+
+- The **CPU** view reads the CPU's own diagnostics, from firmware V3.1 with the anonymous user's **Query diagnostics**
+  right:
+  - **Active alarms** (`Alarms.Browse`): every active alarm, with its time, status, acknowledgement, producer and
+    texts.
+  - **Diagnostics buffer** (`DiagnosticBuffer.Browse`): the newest 100 to 3200 entries, as chosen, with their
+    short and long texts. The help text shows on hover.
+- Both are read when the view opens and on **Refresh**, never polled. A larger buffer read takes longer and holds up
+  the page's own reads while it runs.
+- Times are this browser's local time. The exports also carry the CPU's UTC time stamp.
+- On a CPU without the methods (the FVT 1518F before 2026-11-19, at V2.9.4), the view says what is needed.
+
 ## Notes
 
 - A device's detail panel has a **Note**. It is kept in this browser as it is typed.
@@ -87,8 +118,9 @@ and is not a safety function.
 - What it shows depends on the CPU's firmware (the Web API methods it has):
   - **V4.1 or later:** the node's status (good, error, not reachable, maintenance, deactivated), its diagnostic
     texts, its modules with their status, and its active alarms. The node is found by its device name in TIA.
-  - **V3.1:** the node's active alarms only, matched by its name in the alarm text.
-  - **Older** (the FVT 1518F runs V2.9.4): a note saying what is needed.
+  - **V3.1** (the FVT 1518F since 2026-11-19): the node's active alarms only, matched by its name in the alarm text,
+    with the filter and the exports above.
+  - **Older:** a note saying what is needed.
 
 ## The plant drawing
 
@@ -124,5 +156,5 @@ The simulator works only on a local address; on a CPU `?mock=1` is ignored. Opti
 - `&unknown=1` - one variable unknown to the CPU (Configuration problems);
 - `&fail=lost` - the link drops from 6 s to 16 s;
 - `&fail=rights` - every read refused (No read right);
-- `&fw=3.1` / `&fw=2.9` - a CPU with the alarms only / with no diagnostics methods, for the node diagnostics
-  (the default is V4.1).
+- `&fw=3.1` / `&fw=2.9` - a CPU with the alarms and the diagnostics buffer only / with no diagnostics methods, for
+  the node diagnostics and the CPU view (the default is V4.1).
