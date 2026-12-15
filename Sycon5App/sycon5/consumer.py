@@ -8,6 +8,7 @@ modules of the stations whose rows list cards -> Save as -> read back -> the ver
 The project is saved at checkpoints (after the stations, after the renames, after the modules) so a silent exit
 of SYCON.net loses little; `--resume` reopens the saved project and skips what the read-back already shows.
 """
+import fnmatch
 import os
 import shutil
 import time
@@ -95,15 +96,61 @@ def order_matches(order, model_id, dap=""):
     return bool(o) and rest == o and prefix.isalpha()
 
 
-def verify(handoff, project, plugged, timing_set=None, skipped=None, keep_extras=False, gsdml_dir=None):
+def select_stations(handoff, nodes):
+    """The table's stations an update targets (user 2026-12-11: "a target nodes selection: regardless of the updated
+    export, only change what is needed"): `nodes` = PROFINET names or fnmatch patterns (`n0056-*`, `*-lh0?-k1`),
+    case-insensitive; None = every station of the table. Returns the lower-case names; a pattern matching no station
+    is logged; none matching at all is an error (a typo, or the wrong card)."""
+    names = [s["station_name"].lower() for s in handoff.stations]
+    if nodes is None:
+        return set(names)
+    picked = set()
+    for pat in nodes:
+        hit = {n for n in names if fnmatch.fnmatchcase(n, pat.strip().lower())}
+        if not hit:
+            log("update: --nodes %r matches no station of the table" % pat)
+        picked |= hit
+    if not picked:
+        raise SyconError("no station of the table matches the target nodes %r" % list(nodes))
+    return picked
+
+
+def plan_update(handoff, saved_names, targets, reconfigure=True):
+    """What an update does with each station of the table, given the lower-case names the saved project has and the
+    targeted ones: `add` (targeted, not in the project), `reconfigure` (targeted, in the project, its modules,
+    submodules, ports and parameters brought to the table - user 2026-12-11: "the update mode should also update the
+    existing nodes internal configuration, can be disabled"), `skipped` (in the project and either not targeted or
+    `reconfigure` off: never touched, OP5's rule) and `untargeted` (neither in the project nor targeted: not added).
+    Names and IPs of an existing station are never changed by an update."""
+    add, recon, skipped, untargeted = [], [], set(), set()
+    for s in handoff.stations:
+        n = s["station_name"].lower()
+        if n in saved_names:
+            if n in targets and reconfigure:
+                recon.append(s)
+            else:
+                skipped.add(n)
+        elif n in targets:
+            add.append(s)
+        else:
+            untargeted.add(n)
+    return add, recon, skipped, untargeted
+
+
+def verify(handoff, project, plugged, timing_set=None, skipped=None, keep_extras=False, gsdml_dir=None,
+           kept_identity=None, untargeted=None):
     """Compare the read-back with the handoff tables; `plugged` = {station: [module texts the driver chose]},
     `timing_set` = {station: the updating time (ms) the driver could set when the table's was not offered}. A station
     the table gives no module rows is checked against its GSDML (`gsdml_dir`, default SYCON.net's catalog folder):
     when its DAP takes modules, one must be plugged (2026-10-29: the sorter's ServoOne verified clean with none). An
     update (`skipped` = the lower-case names the project already had, `keep_extras`): a skipped station is a NOTE,
     not compared; a node the table does not name is a NOTE, not a FAIL; a controller that keeps its own name or
-    address is a NOTE."""
+    address is a NOTE. `kept_identity` = the reconfigured stations of an update: compared in full, except that
+    their IP and canvas label are the project's (a difference is a NOTE); `untargeted` = the table's stations an
+    update with a node selection left out (a NOTE each)."""
     v = Verification()
+    kept_identity = {n.lower() for n in (kept_identity or ())}
+    untargeted = {n.lower() for n in (untargeted or ())}
     timing_set = {k.lower(): v_ for k, v_ in (timing_set or {}).items()}
     by_name = {d.device_no.lower(): d for d in project.devices}
     ctrl = project.controller
@@ -132,12 +179,18 @@ def verify(handoff, project, plugged, timing_set=None, skipped=None, keep_extras
         if skipped and name in skipped:
             v.note("station %s exists in the project - skipped, not compared (update)" % name)
             continue
+        if name in untargeted:
+            v.note("station %s is not a target node - not added (update)" % name)
+            continue
         d = by_name.get(name)
         v.check(d is not None, "station %s exists" % name)
         if d is None:
             continue
-        v.check(d.ip == ip, "station %s IP %s (read %s)" % (name, ip, d.ip))
-        v.check(network.get(name) == ip, "controller lists %s at %s (read %s)" % (name, ip, network.get(name)))
+        if name in kept_identity and d.ip != ip:
+            v.note("station %s IP %s kept (table %s) - an update leaves an existing station's address" % (name, d.ip, ip))
+        else:
+            v.check(d.ip == ip, "station %s IP %s (read %s)" % (name, ip, d.ip))
+            v.check(network.get(name) == ip, "controller lists %s at %s (read %s)" % (name, ip, network.get(name)))
         if s.get("update_time_ms"):
             t = timing.get(name)
             want = float(timing_set.get(name, s["update_time_ms"]))
@@ -152,7 +205,10 @@ def verify(handoff, project, plugged, timing_set=None, skipped=None, keep_extras
             v.note("station %s type %r from %s (no GSDML in the table)" % (name, d.type_name, d.gsdml))
         type_name, variant = split_item(s["catalog_item"])
         v.check(same_text(d.type_name, type_name), "station %s type %r (read %r)" % (name, type_name, d.type_name))
-        if s.get("symbolic_name"):                    # the netDevice label (canvas.apply_layout wrote it)
+        if s.get("symbolic_name") and name in kept_identity:
+            if d.symbolic != s["symbolic_name"]:
+                v.note("station %s symbolic name %r kept (table %r) - an update leaves an existing label" % (name, d.symbolic, s["symbolic_name"]))
+        elif s.get("symbolic_name"):                  # the netDevice label (canvas.apply_layout wrote it)
             v.check(d.symbolic == s["symbolic_name"], "station %s symbolic name %r (read %r)" % (name, s["symbolic_name"], d.symbolic))
         v.check(bool(d.manufacturer_id and d.device_type_id), "station %s node type %s" % (name, d.node_type))
         if variant:
@@ -338,14 +394,19 @@ def _slots_text(slots):
     return ", ".join(out)
 
 
-def build(handoff_dir, out_spj, base_project, resume=False, driver=None, update=False):
+def build(handoff_dir, out_spj, base_project, resume=False, driver=None, update=False, nodes=None, reconfigure=True):
     """The whole build. `resume`: an interrupted build of this handoff goes on in its saved project. `update` (user
     2026-10-26: "update an already existing sycon project, like OP5 did by skipping existing nodes with matching pn
     name"): the saved project is brought up to the table - a station whose PROFINET name the project already has is
     skipped whole, never completed or compared (OP5's rule), the project's other nodes are kept and noted, the new
     stations are added, named, addressed, configured and laid out around what is there; the controller's own name
-    of station is set when it is still the default, else kept and noted. Returns (verification, the xml path,
-    plugged, the driver)."""
+    of station is set when it is still the default, else kept and noted. Since 2026-12-11 an update also brings the
+    existing stations' internal configuration (modules, submodules, AL1202 ports, parameters, updating time) to the
+    table, changing only what the read-back shows different (`reconfigure=False`: the old rule, skipped whole), and
+    `nodes` (names or fnmatch patterns) limits it to those stations: the rest of the table is neither added nor
+    touched (see `plan_update`). Returns (verification, the xml path, plugged, the driver)."""
+    if nodes is not None and not update:
+        raise SyconError("a target nodes selection is an update's (--nodes needs --update)")
     h = load_handoff(handoff_dir)
     log("handoff:", len(h.stations), "stations, controller", h.controller["station_name"], "@", h.controller["ip_address"],
         "| modules for", sorted(h.modules))
@@ -400,7 +461,18 @@ def build(handoff_dir, out_spj, base_project, resume=False, driver=None, update=
     # cloned unconfigured and configured station by station.
     mapping = {}
     first_of = {}                    # (type key, model) -> the auto name of a node of that model (the clone source)
-    todo = [s for s in h.stations if s["station_name"].lower() not in done_names]
+    recon, skipped, untargeted = [], set(), set()
+    if update:
+        targets = select_stations(h, nodes)
+        todo, recon, skipped, untargeted = plan_update(h, done_names, targets, reconfigure)
+        log("update: %d to add, %d to reconfigure, %d skipped, %d not targeted%s" % (
+            len(todo), len(recon), len(skipped), len(untargeted), "" if nodes is None else " (target nodes %s)" % ", ".join(nodes)))
+        for s in todo:
+            log("update: add %s" % s["station_name"])
+        for s in recon:
+            log("update: reconfigure %s" % s["station_name"])
+    else:
+        todo = [s for s in h.stations if s["station_name"].lower() not in done_names]
     todo.sort(key=lambda s: natural_key(s["station_name"]))
     groups = {}
     for s in todo:
@@ -495,8 +567,12 @@ def build(handoff_dir, out_spj, base_project, resume=False, driver=None, update=
         checkpoint()
     # 2b. the stations' updating times (one Stations Timing pass; on a resume only the ones the saved project shows wrong)
     wanted = {s["station_name"]: float(s["update_time_ms"]) for s in h.stations if s.get("update_time_ms")}
-    if update:
-        wanted = {st: ms for st, ms in wanted.items() if st.lower() not in done_names}      # the new stations alone
+    if update:                       # the new stations, and the reconfigured ones whose saved time is not the table's
+        have = {k.lower(): t for k, t in (saved_controller.timing.items() if saved_controller is not None else ())}
+        new = {s["station_name"].lower() for s in todo}
+        again = {s["station_name"].lower() for s in recon}
+        wanted = {st: ms for st, ms in wanted.items() if st.lower() in new or (
+            st.lower() in again and (not have.get(st.lower()) or abs(have[st.lower()][0] - ms) > 1e-6))}
     if wanted and resume and not update and os.path.exists(xml):
         have = {k.lower(): v for k, v in read_project(xml).controller.timing.items()}
         wanted = {st: ms for st, ms in wanted.items() if not have.get(st.lower()) or abs(have[st.lower()][0] - ms) > 1e-6}
@@ -511,7 +587,7 @@ def build(handoff_dir, out_spj, base_project, resume=False, driver=None, update=
     if not saved:
         checkpoint()
     saved_now = {dev.device_no.lower(): dev for dev in read_project(xml).devices}
-    for s in (todo if update else h.stations):
+    for s in (todo + recon if update else h.stations):
         station = s["station_name"]
         if apply_station(d, h, station, saved_now.get(station.lower()), plugged):
             checkpoint()
@@ -543,14 +619,17 @@ def build(handoff_dir, out_spj, base_project, resume=False, driver=None, update=
         log("canvas: %d symbolic names written back after the renumbering" % n_sym)
     canvas.apply_layout(xml, h, only={s["station_name"] for s in todo} if update else None)
     project = read_project(xml)
-    v = verify(h, project, plugged, timing_set, skipped=done_names if update else None, keep_extras=update)
-    verify_exports(v, h, process_xml, config_nxd, controller_kept=controller_kept)
+    v = verify(h, project, plugged, timing_set, skipped=skipped if update else None, keep_extras=update,
+               kept_identity={s["station_name"] for s in recon}, untargeted=untargeted)
+    verify_exports(v, h, process_xml, config_nxd, controller_kept=controller_kept, untargeted=untargeted)
     return v, xml, plugged, d
 
 
-def verify_exports(v, handoff, process_xml, config_nxd, controller_kept=False):
+def verify_exports(v, handoff, process_xml, config_nxd, controller_kept=False, untargeted=None):
     """The process-data export lists the controller under the table's name of station (`controller_kept`: under
-    any name - an update left it as it was) and every station of the table (by name of station); the nxd exists."""
+    any name - an update left it as it was) and every station of the table (by name of station) but the ones an
+    update's node selection left out (`untargeted`); the nxd exists."""
+    untargeted = {n.lower() for n in (untargeted or ())}
     ctrl, devices = exports.process_data_devices(process_xml)
     want = handoff.controller["station_name"]
     if controller_kept:
@@ -560,7 +639,8 @@ def verify_exports(v, handoff, process_xml, config_nxd, controller_kept=False):
                 "process data export: controller named %s (read %r)" % (want, exports.station_of(ctrl)))
     listed = {exports.station_of(name).lower() for name in devices}
     for s in handoff.stations:
-        v.check(s["station_name"].lower() in listed, "process data export lists %s" % s["station_name"])
+        if s["station_name"].lower() not in untargeted:
+            v.check(s["station_name"].lower() in listed, "process data export lists %s" % s["station_name"])
     # the DBM/nxd export writes TWO files (user 2026-10-24: "the sycon export DBM/NXD function exports 2 files. i name
     # them config or c, one has to be renamed"): config.nxd and config_nwid.nxd - UpdateCardV5.bat renames the second
     # to nwid.nxd when it copies them into the card

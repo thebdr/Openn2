@@ -141,6 +141,10 @@
     function pick(kind, n) { var list = byKind[kind] || []; return list.length ? list[n % list.length] : null; }
     var active = {}, warn = {};
     [pick("estop", 7), pick("estop", 60), pick("door", 1)].forEach(function (e) { if (e) { active[e.id] = true; } });
+    function flagged(e) { return (e.members || []).some(function (m) { return /NotInstalled/.test(m.var) && hash(m.var) % (/Nodes/.test(m.var) ? 5 : 9) === 0; }); }
+    var clean = (byKind.estop || []).filter(function (e) { return !flagged(e) && !(e.nodes || []).some(function (n) { return byId[n] && flagged(byId[n]); }); });
+    var ringOnly = clean[11], nokOnly = clean[17];      // the overview's icon: an alarm alone, a NOK alone
+    if (ringOnly) { active[ringOnly.id] = true; }
     var failedNode = (plant.nodes.filter(function (n) { return plant.devices.some(function (d) { return (d.nodes || []).indexOf(n.id) >= 0; }); })[3]) || null;
     if (failedNode) { active[failedNode.id] = true; }
     var tri = plant.cabinets.filter(function (c) { return c.tristate; })[0];
@@ -213,7 +217,7 @@
       (e.members || []).forEach(function (m) {
         values[m.var] = function () {     // one node in five, one e-stop in nine flagged not installed (TRUE): the violet border
           return /NotInstalled/.test(m.var) ? hash(m.var) % (/Nodes/.test(m.var) ? 5 : 9) === 0
-            : /00_Commissioning/.test(m.var) ? false : memberValue(m, on(e.id));
+            : /00_Commissioning/.test(m.var) ? false : memberValue(m, (on(e.id) && e !== ringOnly) || e === nokOnly);
         };
       });
       (e.tags || []).forEach(function (t) {

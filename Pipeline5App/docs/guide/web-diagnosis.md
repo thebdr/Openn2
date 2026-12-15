@@ -59,7 +59,8 @@ and is not a safety function.
   device on it ("node not installed"). It also marks an e-stop or safety breaker flagged not installed on its own
   (`99_Commissioning.ESTOPSNotInstalled`, "not installed"). The program then simulates those devices' members, so
   the page reads their field I/O instead (the kind's `field` rule) and the detail panel labels their members
-  "(simulated)". The flag itself shows its real value.
+  "(simulated)". The flag itself shows its real value. On the overview that border is the icon's violet ring, dotted
+  for a device's own flag (below).
 - A lost connection greys every state and retries. "No read right" means the anonymous user lacks
   **Read tags** on the CPU.
 - **Configuration problems** lists the variables of `plant.json` the CPU does not know: the CPU runs
@@ -67,6 +68,25 @@ and is not a safety function.
 
 ## The overview
 
+- Every device and PROFINET node is one icon, on the drawing and in the schematic, with a legend above. The icon
+  keeps apart what the device is and what diagnosis says:
+  - **Interior: what it is.** Green when its `state` member in `member_states.csv` is healthy, red when it is not,
+    grey while unknown. For an e-stop that member is `01_Pushbutton` (TRUE = released), for a door `07_DOOR` …
+    Door Closed SAFE_STATE, and for a node `PROFINET_NODES_ALARM`. While the device is not installed (bypassed), the
+    program simulates that member, so the interior shows its field input instead, by the kind's `field` rule
+    (an e-stop's E input TRUE = green).
+  - **Ring: what diagnosis says.** It shows one ring, the first that applies:
+    - violet, solid: the node is not installed, or the device is on such a node;
+    - violet, dotted: the device's own not-installed flag;
+    - grey: the device's PROFINET node has failed;
+    - red: an alarm channel is active;
+    - orange: a warning channel is active.
+
+    No ring means none of these.
+- The overview reads the `state` members of its tab's devices every refresh while it is open: 283 more names on
+  FVT's Causes tab. The other views do not read them.
+- **Only not OK** hides the icons with a green interior and no ring, or only a violet one. The kind summaries count
+  the same way: NOK interiors, each ring, unknown, OK.
 - One tab per entry of `layout.overview_tabs`. The shipped **Causes** tab shows the e-stops, doors, encoders
   and safety breakers, and only the PROFINET nodes they are wired to (`nodes: wired`); **Other devices** shows
   the rest and every node. A kind no tab names joins the last tab.
@@ -129,14 +149,24 @@ and is not a safety function.
   `webui_positions.csv` beside it (`kind,fld,x,y`, in the drawing's own units).
 - The overview then shows the drawing with one live icon per device. Drag to pan; zoom with the wheel, two
   fingers or the buttons; click an icon for its details. **Schematic** shows the automatic grouping instead.
+- **Rotate** turns the drawing a quarter turn clockwise. The icons stay upright, and panning, zooming, Show on layout
+  and Edit positions work the same. The turn is kept in this browser for the project, so each screen can keep its
+  own. It changes nothing in the positions file.
 - **Edit positions** moves icons: drag one, or pick a device under **Not placed** and tap the drawing. **Unplace
   selected** takes an icon off, **Discard changes** goes back. **Download webui_positions.csv** gives the file;
   save it over the project's `webui_positions.csv`, run **650** again and upload the application. The page
   itself changes nothing on the CPU.
+- **Post-its** put free text on the drawing, for everyone who opens the page. In **Edit positions**, press **Add post-it**,
+  tap the drawing where it goes and type the text (up to 300 characters, line breaks kept) under **Selected post-it**.
+  Drag a post-it to move it, tap it to edit it, **Delete post-it** removes it; one left empty is dropped. A post-it
+  stays upright and readable at any zoom and turn, under the icons. **Download webui_postits.csv** gives the file
+  (`x,y,text`, the post-it's top-left corner in the drawing's units); save it beside `webui_positions.csv` in the
+  project's webui config, run **650** again and upload. Until then the post-its are kept in this browser like the moves.
+  PL5 ships an empty `webui_postits.csv`; a project that has no copy of its own uses that one.
 - Moves not downloaded yet are kept in this browser, like the notes, so a reload or a closed browser keeps them.
-  The toolbar counts them ("N change(s) not downloaded"). They are stored as edits over the project's positions,
-  so once the project's file holds the same position after 650 and the upload, the edit drops away. **Discard
-  changes** removes them. A browser that blocks storage keeps them only while the page is open, and asks before
+  The toolbar counts them ("2 position change(s), 1 post-it change(s) not downloaded"). They are stored as edits over the project's positions,
+  so once the project's file holds the same position after 650 and the upload, the edit drops away (the post-its
+  likewise, as a whole). **Discard changes** removes them, the post-its' too. A browser that blocks storage keeps them only while the page is open, and asks before
   leaving.
 - Phase 650 warns about a position that names no device of the plant, and notes the devices without a position
   (the edit mode lists them).

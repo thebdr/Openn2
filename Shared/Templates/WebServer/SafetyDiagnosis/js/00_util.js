@@ -52,6 +52,43 @@ var SD = window.SD = window.SD || {};
     stale: "No data", info: "Info" };
   // why an entity is marked not installed (ev.ni): its own flag, or its node's
   SD.NI = { own: "not installed", node: "node not installed" };
+  // the overview's icon (user 2026-11-26, ev.look): its interior is what the device is, its ring what diagnosis says
+  SD.FILL_TEXT = { ok: "OK", nok: "NOK", unknown: "Unknown", stale: "No data" };
+  SD.RING_TEXT = { alarm: "alarm active", warning: "warning active", node: "node error" };
+  SD.lookLabel = function (ev, id) {
+    var look = ev.look[id], ring = look.ring === "ni" || look.ring === "niown" ? SD.NI[ev.ni[id]] : SD.RING_TEXT[look.ring];
+    return SD.FILL_TEXT[look.fill] + (ev.field[id] ? " (field input)" : "") + (ring ? ", " + ring : "");
+  };
+  // OK for "Only not OK" and the OK count: an OK interior, no ring or only the violet one (not installed is no fault)
+  SD.lookClean = function (look) { return look.fill === "ok" && ["", "ni", "niown"].indexOf(look.ring) >= 0; };
+  SD.lookClass = function (look) { return "lk f-" + look.fill + (look.ring ? " r-" + look.ring : ""); };
+  // the icon's shapes, centred on 0,0 in units of the icon: the focus halo, the ring, the interior (a gap between
+  // ring and interior, so a red ring stays visible around a red interior); the glyph goes on top
+  SD.lookShapes = function (shape) {
+    function make(cls, r) {
+      var s = document.createElementNS(SVG, shape === "square" ? "rect" : "circle");
+      s.setAttribute("class", cls);
+      if (shape === "square") {
+        [["x", -r], ["y", -r], ["width", 2 * r], ["height", 2 * r], ["rx", r * 0.3]].forEach(function (a) { s.setAttribute(a[0], a[1]); });
+      } else { s.setAttribute("r", r); }
+      return s;
+    }
+    return [make("halo", 1.42), make("ring", 1.13), make("body", 0.82)];
+  };
+  // the same icon as an inline svg (the schematic's tiles, the legend); its states are classes on a parent
+  SD.lookIcon = function (icon, shape) {
+    var svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "lkico");
+    svg.setAttribute("viewBox", "-1.5 -1.5 3 3");
+    svg.setAttribute("aria-hidden", "true");
+    SD.lookShapes(shape).forEach(function (s) { svg.appendChild(s); });
+    var use = document.createElementNS(SVG, "use");
+    use.setAttribute("class", "glyph");
+    use.setAttribute("href", "icons.svg#" + (icon || "device"));
+    [["x", -0.5], ["y", -0.5], ["width", 1], ["height", 1]].forEach(function (a) { use.setAttribute(a[0], a[1]); });
+    svg.appendChild(use);
+    return svg;
+  };
   SD.worse = function (a, b) { return SD.STATES.indexOf(b) > SD.STATES.indexOf(a) ? b : a; };
   SD.chip = function (state, text, title) {
     return SD.el("span", { cls: "chip s-" + state, text: text || SD.STATE_TEXT[state] || state, title: title });

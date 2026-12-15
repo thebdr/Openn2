@@ -100,6 +100,7 @@ def test_webui_builtin_files_load():
        ("pl5", 50, ["Everybody", "Anonymous"]))
     eq(params["custom_data"]["db"], "PL5_CustomData")
     eq(config.load_webui_positions(params["layout"]["positions"]), [], "the shipped positions file is header only")
+    eq(config.load_webui_postits(), [], "the shipped post-its file is header only")
     eq(config.find_webui_drawing(params["layout"]["drawing"]), None, "no drawing ships with the system")
 
 
@@ -165,11 +166,32 @@ def test_webui_files_are_strict():
             ok("x and y must be numbers" in str(e), str(e))
 
 
+def test_webui_postits_loader():
+    """[[C-050]] the drawing's post-its (user 2026-11-26): webui/webui_postits.csv x,y,text - a text may hold commas,
+    quotes and line breaks (csv quoting); a blank text is skipped; a missing column or a bad number is an error
+    naming it, never a default."""
+    with tempfile.TemporaryDirectory() as d:
+        path = _write(d, "postits.csv", 'x,y,text\r\n10.5,20,Guard removed\r\n'
+                                        '1,2,"Ask ""Luca"", ext. 214\nsecond line"\r\n3,4,  \r\n')
+        eq(config.load_webui_postits(path), [{"x": 10.5, "y": 20.0, "text": "Guard removed"},
+                                             {"x": 1.0, "y": 2.0, "text": 'Ask "Luca", ext. 214\nsecond line'}],
+           "as written, the blank one skipped")
+        for text, needle in (("x,y\r\n1,2\r\n", "lacks the column(s) text"),
+                             ("x,y,text\r\nleft,2,a\r\n", "row 1: x and y must be numbers"),
+                             ("x,y,text\r\n1,nan,a\r\n", "row 1: x and y must be numbers")):
+            try:
+                config.load_webui_postits(_write(d, "postits.csv", text))
+                raise AssertionError(f"expected an error with {needle!r}")
+            except ValueError as e:
+                ok(needle in str(e), f"{needle!r} in {e}")
+
+
 if __name__ == "__main__":
     import sys
     sys.exit(run("config_loaders", [
         ("webui_builtin_files_load", test_webui_builtin_files_load),
         ("webui_files_are_strict", test_webui_files_are_strict),
+        ("webui_postits_loader", test_webui_postits_loader),
         ("read_config_csv_decodes_json_and_skips_blanks", test_read_config_csv_decodes_json_and_skips_blanks),
         ("a_blank_line_before_the_header_is_skipped", test_a_blank_line_before_the_header_is_skipped),
         ("load_column_map_iolist", test_load_column_map_iolist),

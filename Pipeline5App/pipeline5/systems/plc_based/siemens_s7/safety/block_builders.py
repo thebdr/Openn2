@@ -476,8 +476,9 @@ def build_06_feedback_error(db: Database) -> Table:
 def build_07_speed_control(db: Database) -> Table:
     """One 01_Speed_Control_SLS FB instance per safety-encoder pair (N1/2 + N2/2 grouped by numeric index =
     the sorter number nn). The 04_SPEED outputs are the sensors' healthy members + the encoder's own: the N1/2
-    row's second 04_SPEED member (`Safety Encoder <n> Healthy [ <FLD> ]`, the one the diagnosis rule and the sorter
-    interface bind - `Safety Encoder Failure [ <FLD> ]` until 2026-10-28, a member no DB declared: [[C-053]], user);
+    row's second 04_SPEED member (`Safety Encoder <n> Healthy [ <F><L> ]`, the one the diagnosis rule and the sorter
+    interface bind - `Safety Encoder Failure [ <FLD> ]` until 2026-10-28, a member no DB declared: [[C-053]], user;
+    named by the encoder's functional unit + location, not sensor 1's FLD, since 2026-11-26: [[C-055]], user);
     SPEED_ZERO -> SPEED_STATE_REC.SORTER_{nn}_STOPPED."""
     enc1_by_idx, enc2_by_idx, order = {}, {}, []
     for r in db.rows:
@@ -610,4 +611,82 @@ def build_08_gate_manager(db: Database) -> Table:
             **{"choice:IsSorterDoor": "AlwaysTRUE" if (door and door.get("IsSorterArea") == "yes") else "AlwaysFALSE"},
             **{"choice:DoorResetNecessary": "AlwaysTRUE" if dr else "AlwaysFALSE"},
         )
+    return t
+
+
+# --------------------------------------------------------------------------------------------------- #
+# 09_Schmersal Acknowledge - the Schmersal SFB-PN fault acknowledgement (user 2026-12-15)              #
+# --------------------------------------------------------------------------------------------------- #
+def schmersal_ack_params() -> dict:
+    """The 09 knobs from generation_params.yaml `schmersal_ack` - STRICT like diag_params: a missing key is a
+    located error, never an in-code default (the config-completeness rule)."""
+    from pipeline5 import config
+    section = (config.load_generation_params() or {}).get("schmersal_ack") or {}
+    try:
+        ack = [str(x).strip() for x in section["ack_global"]]
+        out = {"ack_db": ack[0], "ack_member": ack[1], "pulse_time": str(section["pulse_time"]).strip(),
+               "instance": str(section["instance"]).strip()}
+    except KeyError as missing:
+        raise RuntimeError(f"generation_params.yaml: schmersal_ack.{missing.args[0]} is missing") from None
+    except (IndexError, TypeError):
+        raise RuntimeError("generation_params.yaml: schmersal_ack.ack_global must be [<DB>, <member>]") from None
+    return out
+
+
+@builds("09_Schmersal Acknowledge", emit="schmersal_ack_xml")   # a ready F-FC XML, sized to the boxes
+def build_09_schmersal_acknowledge(db: Database) -> Table:
+    """ONE shared TP for every Schmersal SFB-PN box (user 2026-12-15): the operator's global acknowledge
+    (`schmersal_ack.ack_global` - FVT's "ACK_GL" %DB234, called in Main_Safety_RTG1) drives the TP
+    `schmersal_ack.instance` of `pulse_time` (500 ms - the manual's acknowledgement pulse) on its own ("there is no
+    need to check all ack requests to trigger the TP"); then, per box, the TP's Q AND that box's fault-acknowledgement
+    REQUEST (SFR, Functional data I n+1.7) -> its acknowledge output (SFA, Functional data Q n+0.0) - a box is
+    pulsed only when it asks. One @ row per box (the emitter draws the TP network once, from the first row's
+    cells). The TP's single instance is an F_TP system instance TIA creates itself (Call options) - no XML, no
+    InstanceDBs.csv row. The SFR / SFA pair is the one row a project's reaction `schmersal_sfb_ack` spawned from
+    the box's head (paired by `source_uid`). A request without its pulse output (or the reverse) cannot be wired:
+    a WARN names it and the box is left out."""
+    t = Table("09_Schmersal Acknowledge")
+    reqs, acks = db.by_type("SFR"), db.by_type("SFA")
+    if not reqs and not acks:
+        return t
+    try:
+        p = schmersal_ack_params()
+    except RuntimeError as e:                                # a project copy of the file predating the section
+        t.findings.append(Finding(
+            phase=800, type="blk_schmersal_ack_config", severity="FAIL", location="09_Schmersal Acknowledge",
+            detail=f"{e} - the {len(reqs)} Schmersal box(es) cannot be acknowledged; copy the `schmersal_ack` "
+                   "section of the shipped generation_params.yaml into the project's own copy"))
+        return t
+    ack_by_src = {}
+    for a in acks:
+        ack_by_src.setdefault(str(a.get("source_uid") or ""), a)
+    used = set()
+    for r in reqs:
+        src = str(r.get("source_uid") or "")
+        a = ack_by_src.get(src)
+        name, ack_name = r.get("name_in_tagtable"), (a or {}).get("name_in_tagtable")
+        if not a or not name or not ack_name:
+            t.findings.append(Finding(
+                phase=800, type="blk_schmersal_ack_unpaired", severity="WARN",
+                location=f"09_Schmersal Acknowledge / {r.get('profinet_ref') or name or src}",
+                detail=f"the acknowledgement request {name or r.get('bit')!r} has no tagged acknowledge pulse output "
+                       "(SFA) of the same box - its network is not built (the box is never acknowledged by the PLC)"))
+            continue
+        used.add(src)
+        t.add(
+            template_type="01",
+            **{"tagName:AckRequest": name},
+            **{"tagName:AckPulse": ack_name},
+            AckGlobalDB=p["ack_db"], AckGlobalMember=p["ack_member"], PulseTime=p["pulse_time"],
+            TimerInstance=p["instance"],
+            NetworkComment=f"SCHMERSAL ACKNOWLEDGE {r.get('profinet_ref') or r.get('iol_FLD') or ''}".strip(),
+        )
+    for a in acks:
+        src = str(a.get("source_uid") or "")
+        if src not in used and src not in {str(r.get("source_uid") or "") for r in reqs}:
+            t.findings.append(Finding(
+                phase=800, type="blk_schmersal_ack_unpaired", severity="WARN",
+                location=f"09_Schmersal Acknowledge / {a.get('profinet_ref') or a.get('name_in_tagtable') or src}",
+                detail=f"the acknowledge pulse output {a.get('name_in_tagtable') or a.get('bit')!r} has no "
+                       "acknowledgement request (SFR) of the same box - nothing drives it"))
     return t

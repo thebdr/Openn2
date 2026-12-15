@@ -192,7 +192,8 @@ def test_build_unified_io_and_logic():
                       plc_binding='"Alarms_Warnings"."x"')
     db["signals"].add(script_type="N1/2", type={"in_diag": True, "diag_logic": "invert"}, type_hw="N",
                       diag_cabinet="2", diag_bit="0", index="01", functional_unit="=S1", location="+M1",
-                      combined_FLD="=S1+M1", iol_FLD="=S1+M1", plc_binding='"04_SPEED"."enc"')
+                      device="-B1R", combined_FLD="=S1+M1-B1R", iol_FLD="=S1+M1-B1R",
+                      plc_binding='"04_SPEED"."enc"')
     db, findings = diagnosis.build(db)
     eq(findings, [], "the builder emits no findings in the common path")
     entries = list(db["diagnosis_entries"])
@@ -205,7 +206,9 @@ def test_build_unified_io_and_logic():
        "logic entry: cabinet 2 (the N1/2 cabinet), next free alarm bit 1 (0 taken by the io seed)")
     a_io = next(e for e in io if e["source_signal"] and e["diag_columns"].get("DevType") == "A")
     eq(a_io["diag_columns"]["Diag Cabinet"], "001", "the :03d format spec padded the Diag Cabinet cell")
-    eq(le["diag_columns"]["Diag Desc"], "SAFETY ENCODER FAILURE =S1+M1", "the rule diag_desc names the logic row")
+    eq(le["diag_columns"]["Diag Desc"], "SAFETY ENCODER FAILURE =S1+M1-B1R", "the rule diag_desc names the logic row")
+    eq(le["in_binding"], '"04_SPEED"."Safety Encoder 01 Healthy [ =S1+M1 ]"',
+       "the encoder's own member: functional unit + location, not sensor 1's device (C-055, user 2026-11-26)")
 
 
 # =================================================================================================== #
@@ -224,7 +227,8 @@ def _built_db():
                       bit="I1.0", desc_l1="ALARM", plc_binding='"Alarms_Warnings"."x"')
     db["signals"].add(script_type="N1/2", type={"in_diag": True, "diag_logic": "invert"}, type_hw="N",
                       diag_cabinet="2", diag_bit="0", index="01", functional_unit="=S1", location="+M1",
-                      combined_FLD="=S1+M1", iol_FLD="=S1+M1", plc_binding='"04_SPEED"."enc"')
+                      device="-B1R", combined_FLD="=S1+M1-B1R", iol_FLD="=S1+M1-B1R",
+                      plc_binding='"04_SPEED"."enc"')
     db, _findings = diagnosis.build(db)
     return db
 
@@ -245,7 +249,7 @@ def test_diaglist_project():
             logic = list(csv.reader(fh))
         eq(len(logic), 2, "header + 1 logic row")
         pb = headers.index("PLC_Binding")
-        eq(logic[1][pb], '"04_SPEED"."Safety Encoder 01 Healthy [ =S1+M1 ]"', "the rule binding in PLC_Binding")
+        eq(logic[1][pb], '"04_SPEED"."Safety Encoder 01 Healthy [ =S1+M1 ]"', "the rule binding in PLC_Binding (F + L)")
 
 
 def test_diaglist_crlf_no_bom():

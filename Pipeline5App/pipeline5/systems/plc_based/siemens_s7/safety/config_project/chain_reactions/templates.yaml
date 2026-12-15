@@ -85,3 +85,32 @@ StandardBelt: |-
 # if()/present()/concat(), no directive needed for a value-level branch.
 Call_ConveyorManager: |-
   PecA := {if(present($ConveyorPecA), concat('"CONFIGURATION_IO".', $ConveyorPecA, '."PEC-Control-Out"'), 'FALSE')},
+
+# ------------------------------------------------------------------------------------------------
+# The Schmersal SFB-PN V2 row template (C-056) - NO builtin rule references it (the builtin lands dark);
+# a project with SFB-PN boxes adds this rule to ITS OWN reactions.csv (FVT's copy has it):
+#   schmersal_sfb_ack,after_300,signals,$part_no = '103040357' and present($profinet_name) and
+#     present($I_startByte) and present($Q_startByte),add_rows,signals,SchmersalSfbAck,<comment>
+# (one line; the condition matches the box's head row). It spawns two GENERATED signals per box, in the
+# SAFETY_SchmersalDiagnosis tag table -
+#   SFR = the "Fault acknowledgement request" (Functional data status byte, I n+1 bit 7)
+#   SFA = the acknowledgement pulse output     (Functional data output byte, Q n+0 bit 0 - the GSD:
+#         "Output: 1 byte Acknowledgment"; the manual's text says n+1, its diagram and the GSD n+0)
+# n = the box's base + 12 (C-028: FS data +0, Diagnosis +6, Functional data +12), the base = the head
+# row's lowest I / Q byte (staging's I_/Q_startByte): bit 112 / 97 counting from <base>.0 is
+# I<base+13>.7 / Q<base+12>.0. The device part falls back to the head's slot (-K1) so two boxes of one
+# functional unit never share a tag name. profinet_ref (not profinet_name: that would open a node)
+# carries the station name into the tag comment. 09_Schmersal Acknowledge pairs the two by source_uid.
+SchmersalSfbAck:
+  - script_type: "SFR"
+    functional_unit: "{$functional_unit}"
+    location: "{$location}"
+    device: "{coalesce($device, $slot)}"
+    bit: "{nth_bit(concat('I', $I_startByte, '.0'), 112)}"
+    profinet_ref: "{$profinet_name}"
+  - script_type: "SFA"
+    functional_unit: "{$functional_unit}"
+    location: "{$location}"
+    device: "{coalesce($device, $slot)}"
+    bit: "{nth_bit(concat('Q', $Q_startByte, '.0'), 97)}"
+    profinet_ref: "{$profinet_name}"

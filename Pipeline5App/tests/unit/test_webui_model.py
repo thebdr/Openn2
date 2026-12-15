@@ -293,6 +293,21 @@ def test_positions_stale_and_unplaced():
     ok("3 of 4" in _types(findings)["webui_unplaced"].detail, "with a drawing: the unplaced count")
 
 
+def test_postits():
+    """[[C-050]] the drawing's post-its (user 2026-11-26) pass through to layout.postits in file order; without a
+    drawing the page cannot show them - an INFO says so."""
+    postits = [{"x": 10.0, "y": 20.0, "text": "Guard removed"}, {"x": 1.0, "y": 2.0, "text": "two\nlines"}]
+    plant, findings = _build(postits=postits)
+    eq(plant["layout"]["postits"], postits, "as loaded, in order")
+    f = _types(findings)["webui_postits_no_drawing"]
+    ok(f.severity == "INFO" and "2 post-it(s)" in f.detail, f.detail)
+    plant, findings = _build(postits=postits, drawing={"file": "plant.svg", "width": 10, "height": 10,
+                                                       "view_box": [0, 0, 10, 10]})
+    ok("webui_postits_no_drawing" not in _types(findings), "with a drawing: shown")
+    plant, _findings = _build()
+    eq(plant["layout"]["postits"], [], "none: an empty list")
+
+
 def test_drawing_measure():
     with tempfile.TemporaryDirectory() as d:
         svg = os.path.join(d, "a.svg")
@@ -345,6 +360,7 @@ if __name__ == "__main__":
         ("program_members", test_program_members),
         ("sorter_area_by_ordinal_and_interfaces", test_sorter_area_by_ordinal_and_interfaces),
         ("positions_stale_and_unplaced", test_positions_stale_and_unplaced),
+        ("postits", test_postits),
         ("drawing_measure", test_drawing_measure),
         ("template_bundle", test_template_bundle),
     ]))

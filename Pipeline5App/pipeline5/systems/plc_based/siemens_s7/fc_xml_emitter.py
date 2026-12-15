@@ -444,10 +444,131 @@ def fdback_fc(table, template_path, block_name,
     return head + NL + NL.join(L)
 
 
+# --- 09_Schmersal Acknowledge (ONE shared TP, then one network per SFB-PN box) ---------------------- #
+# Network 1: ack_global ("ACK_GL".ACK_GLOB) -> TP(PT = pulse_time); Q / ET open (user 2026-12-15: "there is no
+# need to check all ack requests to trigger the TP"). Networks 2..: "<instance>".Q AND the box's request ->
+# Coil(the box's acknowledge output). The TP's single instance is an F_TP system instance TIA creates itself
+# (Call options, "Single instance") - it can be neither exported nor imported as XML ("The export of block ...
+# is not permitted"), so PL5 ships no DB for it. The TP part is the playground's own F_FBD shape
+# (Main_Safety_RTG1's TP_RESET network: TP Version 1.4, a GlobalVariable single instance, the f_*_card /
+# time_type / codedbool_type template values).
+_SCHMERSAL_CELLS = ("tagName:AckRequest", "tagName:AckPulse", "AckGlobalDB", "AckGlobalMember", "PulseTime",
+                    "TimerInstance")
+
+
+def _access(ind, uid, *components) -> list:
+    return ([f'{ind}    <Access Scope="GlobalVariable" UId="{uid}">', f"{ind}      <Symbol>"]
+            + [f'{ind}        <Component Name="{_attr(c)}" />' for c in components]
+            + [f"{ind}      </Symbol>", f"{ind}    </Access>"])
+
+
+def _wire_lines(ind, first_uid, wires) -> list:
+    W = []
+    for k, (a, b) in enumerate(wires):
+        W += [f'{ind}    <Wire UId="{first_uid + k}">', f"{ind}      {a}", f"{ind}      {b}", f"{ind}    </Wire>"]
+    return W
+
+
+def _schmersal_tp_flgnet_lines(ack_db, ack_member, pulse_time, instance, ind) -> list:
+    """FlgNet inner for the shared TP network: the global acknowledge (21) -> TP.IN, the PT constant (22) ->
+    TP.PT; the TP (23, its Instance 24), the Q / ET OpenCons (25, 26); the wires from 27."""
+    P = _access(ind, 21, ack_db, ack_member)
+    P += [f'{ind}    <Access Scope="TypedConstant" UId="22">', f"{ind}      <Constant>",
+          f"{ind}        <ConstantValue>{_text(pulse_time)}</ConstantValue>", f"{ind}      </Constant>",
+          f"{ind}    </Access>",
+          f'{ind}    <Part Name="TP" Version="1.4" UId="23">',
+          f'{ind}      <Instance Scope="GlobalVariable" UId="24">',
+          f'{ind}        <Component Name="{_attr(instance)}" />',
+          f"{ind}      </Instance>",
+          f'{ind}      <TemplateValue Name="f_user_card" Type="Cardinality">1</TemplateValue>',
+          f'{ind}      <TemplateValue Name="f_image_card" Type="Cardinality">0</TemplateValue>',
+          f'{ind}      <TemplateValue Name="f_imageclassic_card" Type="Cardinality">0</TemplateValue>',
+          f'{ind}      <TemplateValue Name="f_imageplus_card" Type="Cardinality">0</TemplateValue>',
+          f'{ind}      <TemplateValue Name="time_type" Type="Type">Time</TemplateValue>',
+          f'{ind}      <TemplateValue Name="codedbool_type" Type="Type">DInt</TemplateValue>',
+          f"{ind}    </Part>"]
+    wires = [('<IdentCon UId="21" />', '<NameCon UId="23" Name="IN" />'),
+             ('<IdentCon UId="22" />', '<NameCon UId="23" Name="PT" />'),
+             ('<NameCon UId="23" Name="Q" />', '<OpenCon UId="25" />'),
+             ('<NameCon UId="23" Name="ET" />', '<OpenCon UId="26" />')]
+    return ([f"{ind}  <Parts>"] + P + [f"{ind}  </Parts>", f"{ind}  <Wires>"] + _wire_lines(ind, 27, wires)
+            + [f"{ind}  </Wires>"])
+
+
+def _schmersal_box_flgnet_lines(instance, request, pulse, ind) -> list:
+    """FlgNet inner for one box: "<instance>".Q (21) AND the request (22) -> Coil (25) on the pulse output (23)."""
+    P = _access(ind, 21, instance, "Q") + _access(ind, 22, request) + _access(ind, 23, pulse)
+    P += [f'{ind}    <Part Name="A" UId="24">',
+          f'{ind}      <TemplateValue Name="Card" Type="Cardinality">2</TemplateValue>',
+          f"{ind}    </Part>",
+          f'{ind}    <Part Name="Coil" UId="25" />']
+    wires = [('<IdentCon UId="21" />', '<NameCon UId="24" Name="in1" />'),
+             ('<IdentCon UId="22" />', '<NameCon UId="24" Name="in2" />'),
+             ('<NameCon UId="24" Name="out" />', '<NameCon UId="25" Name="in" />'),
+             ('<IdentCon UId="23" />', '<NameCon UId="25" Name="operand" />')]
+    return ([f"{ind}  <Parts>"] + P + [f"{ind}  </Parts>", f"{ind}  <Wires>"] + _wire_lines(ind, 26, wires)
+            + [f"{ind}  </Wires>"])
+
+
+def schmersal_rows(table) -> list:
+    """The complete @ rows of a 09 table, as {cell: value} (a row missing any cell is dropped)."""
+    out = []
+    for row in table.rows:
+        cells = {k: str(row.get(k, "") or "").strip() for k in _SCHMERSAL_CELLS}
+        if all(cells.values()):
+            out.append(dict(cells, NetworkComment=str(row.get("NetworkComment", "") or "")))
+    return out
+
+
+def schmersal_ack_fc(table, template_path, block_name,
+                     block_comment="v1.2 Schmersal SFB-PN fault acknowledgement (global ack -> one shared TP; "
+                                   "per box TP.Q AND its request -> its acknowledge output)",
+                     block_title="Schmersal Acknowledge") -> str:
+    """Build the SW.Blocks.FC XML for 09_Schmersal Acknowledge - the shared TP network, then one network per
+    complete @ row (a box); the template head reused like `and_coil_fc`. CRLF, no BOM (added on write)."""
+    with open(template_path, encoding="utf-8-sig", newline="") as f:
+        src = f.read()
+    head = src[: src.index(_ATTR_END) + len(_ATTR_END)]
+    i, j = head.index("<Name>"), head.index("</Name>") + len("</Name>")
+    head = head[:i] + f"<Name>{_text(block_name)}</Name>" + head[j:]
+
+    n = [0]
+
+    def ids():
+        n[0] += 1
+        return n[0]
+
+    def unit(lines, title):
+        out = [f'      <SW.Blocks.CompileUnit ID="{ids()}" CompositionName="CompileUnits">',
+               "        <AttributeList>", f'          <NetworkSource><FlgNet xmlns="{FLGNET_NS}">']
+        out += lines
+        out += ["          </FlgNet></NetworkSource>", "          <ProgrammingLanguage>F_FBD</ProgrammingLanguage>",
+                "        </AttributeList>", "        <ObjectList>"]
+        out += _mltext_lines("Comment", "", ids, "          ")
+        out += _mltext_lines("Title", title, ids, "          ")
+        out += ["        </ObjectList>", "      </SW.Blocks.CompileUnit>"]
+        return out
+
+    rows = schmersal_rows(table)
+    L = ["    <ObjectList>"]
+    L += _mltext_lines("Comment", block_comment, ids, "      ")
+    if rows:
+        r0 = rows[0]
+        L += unit(_schmersal_tp_flgnet_lines(r0["AckGlobalDB"], r0["AckGlobalMember"], r0["PulseTime"],
+                                             r0["TimerInstance"], "          "),
+                  f"SCHMERSAL ACKNOWLEDGE PULSE - the global acknowledge -> {r0['PulseTime']}")
+        for r in rows:
+            L += unit(_schmersal_box_flgnet_lines(r["TimerInstance"], r["tagName:AckRequest"], r["tagName:AckPulse"],
+                                                  "          "), r["NetworkComment"])
+    L += _mltext_lines("Title", block_title, ids, "      ")
+    L += ["    </ObjectList>", "  </SW.Blocks.FC>", "</Document>"]
+    return head + NL + NL.join(L)
+
+
 # emit KIND -> renderer. WHICH blocks use an emitter is declared at registration
 # (`@builds(name, emit="fc_xml"|"fdback_xml")` in the user-coded builders.py) - the hardcoded name-set is
 # retired (UI_REFRESH_PLAN F). The engine emits these to the PLC's Program blocks (UTF-8 BOM + CRLF) and drops the CSV.
-EMIT_FUNCS = {"fc_xml": and_coil_fc, "fdback_xml": fdback_fc}
+EMIT_FUNCS = {"fc_xml": and_coil_fc, "fdback_xml": fdback_fc, "schmersal_ack_xml": schmersal_ack_fc}
 
 
 def template_label(template_path: str) -> str:
