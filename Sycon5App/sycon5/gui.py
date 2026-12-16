@@ -258,6 +258,13 @@ class App:
         self.b_folder = ttk.Button(act, text="Card folder", command=lambda: self.open_folder(self.selected_card() and self.selected_card().folder))
         for b in (self.b_build, self.b_resume, self.b_update, self.b_verify, self.b_folder):
             b.pack(side="left", padx=(0, 4))
+        # the update's options (user 2026-12-11): the target nodes (names or patterns, comma-separated; empty = the
+        # whole table) and whether the existing stations' configuration is brought to the table
+        ttk.Label(act, text="Nodes", style="Muted.TLabel").pack(side="left", padx=(6, 2))
+        self.nodes_var = tk.StringVar()
+        ttk.Entry(act, textvariable=self.nodes_var, width=28).pack(side="left")
+        self.reconfigure_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(act, text="Reconfigure existing", variable=self.reconfigure_var).pack(side="left", padx=(4, 0))
         ttk.Separator(act, orient="vertical").pack(side="left", fill="y", padx=6)
         self.b_all = ttk.Button(act, text="Build all cards + BusField", style="Run.TButton", command=self.build_all)
         self.b_all.pack(side="left", padx=(0, 4))
@@ -397,7 +404,9 @@ class App:
     def build_selected(self, resume=False, update=False):
         c = self.selected_card()
         if c and c.handoff:
-            self.run(ws.build_command(c, resume=resume, update=update))
+            nodes = [n.strip() for n in self.nodes_var.get().split(",") if n.strip()] or None
+            self.run(ws.build_command(c, resume=resume, update=update, nodes=nodes,
+                                      reconfigure=self.reconfigure_var.get()))
 
     def verify_selected(self):
         c = self.selected_card()

@@ -22,8 +22,13 @@ p.add_argument("--out", required=True)
 p.add_argument("--base", default=os.path.join(APP, "spike", "scratch", "AutomateSyconProj_BaseProj.spj"),
                help="a project to launch SYCON.net on before File > New (default: the scratch base project)")
 p.add_argument("--resume", action="store_true", help="an interrupted build of this handoff goes on in its saved project")
-p.add_argument("--update", action="store_true", help="bring the existing project up to the table (OP5's rule): a station the "
-               "project has by PROFINET name is skipped whole, its other nodes are kept, the new stations are added")
+p.add_argument("--update", action="store_true", help="bring the existing project up to the table: the new stations are added, "
+               "the existing ones (by PROFINET name) keep their name and IP and get the table's modules, ports and parameters "
+               "where they differ, the project's other nodes are kept")
+p.add_argument("--nodes", default=None, help="update only these stations (comma-separated PROFINET names or fnmatch patterns, "
+               "e.g. 'n0056-lh01-k2,*-lh0?-k1'): the rest of the table is neither added nor changed")
+p.add_argument("--no-reconfigure", action="store_true", help="an update leaves the existing stations whole (OP5's rule): "
+               "only the new ones are added")
 p.add_argument("--report", default="", help="the verification report path (default: <project>.verification.txt beside it)")
 a = p.parse_args()
 # the GUI's Stop sends a CTRL_BREAK (sycon5.gui.Runner.stop): a KeyboardInterrupt here, so the `finally` below
@@ -33,7 +38,9 @@ t0 = time.time()
 driver = SyconDriver()
 code = 1
 try:
-    v, xml, plugged, driver = consumer.build(a.handoff, a.out, a.base, resume=a.resume, driver=driver, update=a.update)
+    nodes = [n.strip() for n in a.nodes.split(",") if n.strip()] if a.nodes else None
+    v, xml, plugged, driver = consumer.build(a.handoff, a.out, a.base, resume=a.resume, driver=driver, update=a.update,
+                                             nodes=nodes, reconfigure=not a.no_reconfigure)
     report = v.report() + "\n\n" + describe(read_project(xml))
     rpath = a.report or (a.out[:-4] + ".verification.txt")
     os.makedirs(os.path.dirname(os.path.abspath(rpath)), exist_ok=True)

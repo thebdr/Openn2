@@ -340,10 +340,12 @@ def _diag_pairs(entries: list) -> list:
 
 
 def build_plant(database, kinds: list, member_states: list, params: dict, *, positions=(), drawing=None,
-                families=None, diag=None, tristate=None, meta=None, plc=None, notes=(), program_members=()) -> tuple:
+                families=None, diag=None, tristate=None, meta=None, plc=None, notes=(), program_members=(),
+                postits=()) -> tuple:
     """The plant model (schema 1) and the findings. `database` = the SSOT tables (a Database or a {table: rows}
     mapping); `kinds` / `member_states` / `params` = the loaded webui config; `positions` = the loaded positions
-    rows; `program_members` = the loaded program_members.csv rows (the members PL5 does not generate);
+    rows; `program_members` = the loaded program_members.csv rows (the members PL5 does not generate); `postits` =
+    the loaded webui_postits.csv rows (the drawing's post-its, passed through);
     `drawing` = {file, width, height, view_box} of the measured plant drawing or None; `families` = the
     object families (default: loaded); `diag` = the 620 knobs (default: generation_params.yaml); `tristate` = the
     per-type tristate cabinets (default: the 620 rule over the signals); `meta` / `plc` = the header sections."""
@@ -519,6 +521,11 @@ def build_plant(database, kinds: list, member_states: list, params: dict, *, pos
                            f"{len(stale_notes)} note(s) name no device of the plant - ignored by the page: "
                            f"{', '.join(stale_notes[:5])}", params["notes"]["file"]))
         noted = {k: v for k, v in noted.items() if k in known}
+    postit_rows = [{"x": p["x"], "y": p["y"], "text": p["text"]} for p in postits]   # the drawing's post-its
+    if postit_rows and drawing is None:
+        findings.append(_f("webui_postits_no_drawing", "INFO",
+                           f"{len(postit_rows)} post-it(s) in webui_postits.csv but no plant drawing - the page shows "
+                           f"them only on a drawing", "webui/webui_postits.csv"))
     if drawing is not None:
         unplaced = len(known - set(placed))
         if unplaced:
@@ -579,8 +586,8 @@ def build_plant(database, kinds: list, member_states: list, params: dict, *, pos
                   for kind in enabled],
         "poll": poll, "areas": areas, "sorters": sorters, "cabinets": cabinets, "nodes": nodes, "devices": devices,
         "interfaces": interfaces,
-        "layout": {"image": drawing, "positions": placed, "group_by": list(params["layout"]["group_by"]),
-                   "overview_tabs": tabs},
+        "layout": {"image": drawing, "positions": placed, "postits": postit_rows,
+                   "group_by": list(params["layout"]["group_by"]), "overview_tabs": tabs},
         "notes": noted,
         "custom_data": dict(params["custom_data"]),
     }

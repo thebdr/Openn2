@@ -766,8 +766,19 @@ matching pn name. also, no pn name was set for the controller".
   device); the controller's name of station is set when it is still the default, else kept with a NOTE (its IP
   likewise); the exports and BusField run as always over the whole project. `--resume` keeps its own meaning (an
   interrupted build of the same handoff: the auto-named nodes paired and renamed, wrong IPs re-addressed).
+- **Target nodes and reconfiguration** (2026-12-11, user: "a target nodes selection: regardless of the updated
+  export, only change what is needed"; "the update mode should also update the existing nodes internal
+  configuration, can be disabled"). `--nodes a,b` (names or fnmatch patterns, `NODES=` in `build_production.sh`,
+  the GUI's Nodes field) limits an update to those stations: a targeted station the project lacks is added, a
+  targeted one it has is **reconfigured** - its modules, submodules, AL1202 ports, DAP ports, parameters and updating
+  time brought to the table, a dialog opened only where the read-back differs - and every other station of the
+  table is left alone (an untargeted new one is not added, a NOTE). Without `--nodes` every station is targeted.
+  `--no-reconfigure` (`NO_RECONFIGURE=1`, the GUI's Reconfigure existing check off) restores OP5's rule: existing
+  stations skipped whole. An existing station's name, IP and canvas label are never changed by an update (a
+  difference is a NOTE); a reconfigured station is otherwise verified in full. Example, IO0023 R2.3 (the -K1 masters
+  of =LH01 / =LH02 split, -K2 added): `--update --nodes "n0036-lh01-k1,n0056-lh01-k2,n0066-lh02-k1,n0086-lh02-k2"`.
 - Tests: `tests/test_update_mode.py` (the checks, the NOTEs, the canvas of an update, the command and the
-  button), `tests/test_readback.py` (the controller's stream). Not done on the VM yet: a fresh build (the name
+  button, the target selection, the update plan, a reconfigured station's verification), `tests/test_readback.py` (the controller's stream). Not done on the VM yet: a fresh build (the name
   edit filled and read back) and an update of the fast sorter project with a station added to the list.
 
 ## The ServoOne's module, a station left without one, Davi1's fixes (2026-10-29/30)

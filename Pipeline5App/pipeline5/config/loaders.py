@@ -10,6 +10,7 @@ the ph520 data-block registry · the ph700 DeviceTypesDatabase.
 from __future__ import annotations
 
 import csv
+import math
 import os
 import re
 
@@ -458,12 +459,14 @@ WEBUI_KINDS_REL = "webui/device_kinds.csv"
 WEBUI_MEMBER_STATES_REL = "webui/member_states.csv"
 WEBUI_PARAMS_REL = "webui/webui_params.yaml"
 WEBUI_PROGRAM_MEMBERS_REL = "webui/program_members.csv"
+WEBUI_POSTITS_REL = "webui/webui_postits.csv"
 WEBUI_KIND_COLUMNS = ("kind", "label", "plural", "icon", "shape", "order", "family", "types", "anchor_types", "state",
                       "field", "group_by", "enabled", "comment")
 WEBUI_MEMBER_COLUMNS = ("scope", "db_name", "member", "label", "healthy", "severity", "role", "order", "comment")
 WEBUI_PROGRAM_MEMBER_COLUMNS = ("kind", "db_name", "member", "comment")
 WEBUI_POSITION_COLUMNS = ("kind", "fld", "x", "y")
 WEBUI_NOTE_COLUMNS = ("kind", "fld", "note", "updated")
+WEBUI_POSTIT_COLUMNS = ("x", "y", "text")
 WEBUI_STATES = ("diag", "node")                      # how a kind's state is read: its cabinet bits, its node alarm
 WEBUI_SCOPES = ("area", "sorter", "node", "device")
 WEBUI_SEVERITIES = ("alarm", "warning", "info")
@@ -708,6 +711,28 @@ def load_webui_notes(rel: str, path: str | None = None) -> list:
         if _cell(row, "kind") and _cell(row, "fld") and _cell(row, "note"):
             out.append({"kind": _cell(row, "kind"), "fld": _cell(row, "fld"), "note": _cell(row, "note"),
                         "updated": _cell(row, "updated")})
+    return out
+
+
+def load_webui_postits(path: str | None = None) -> list:
+    """webui/webui_postits.csv - the plant drawing's post-its (user 2026-11-26; what the page's edit mode exports,
+    header x,y,text): [{x, y, text}] in file order, x / y the post-it's top-left corner in the drawing's own units,
+    the text as written - it may span lines (csv quoting). STRICT on the file, the header and the numbers (finite);
+    a row with a blank text is skipped."""
+    rel = WEBUI_POSTITS_REL
+    out = []
+    for number, row in enumerate(_webui_rows(rel, WEBUI_POSTIT_COLUMNS, path), 1):
+        text = str(row.get("text") or "").strip()
+        if not text:
+            continue
+        try:
+            x, y = float(_cell(row, "x")), float(_cell(row, "y"))
+        except ValueError:
+            x = y = float("nan")
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError(f"{rel} row {number}: x and y must be numbers, got {_cell(row, 'x')!r}, "
+                             f"{_cell(row, 'y')!r}")
+        out.append({"x": x, "y": y, "text": text})
     return out
 
 

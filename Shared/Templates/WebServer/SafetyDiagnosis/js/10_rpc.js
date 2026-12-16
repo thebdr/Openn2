@@ -4,13 +4,13 @@
 // password, nothing secret - and sends X-Auth-Token. An expired token answers like no token (code 2
 // "Permission denied" on every call), so a batch refused whole with code 2 logs in again once and is retried.
 // Read-only by construction: only the methods in READ_ONLY can be sent - the login, the tag reads and browse, and
-// the diagnostics reads of newer firmware that 71_nodediag.js uses when Api.Browse lists them.
+// the diagnostics reads of newer firmware that 71_nodediag.js and 72_cpudiag.js use when Api.Browse lists them.
 (function (SD) {
   "use strict";
   var ENDPOINT = "/api/jsonrpc";
   SD.DENIED = 2;
   var READ_ONLY = { "Api.Login": true, "Api.Logout": true, "Api.Browse": true, "PlcProgram.Read": true, "PlcProgram.Browse": true,
-    "Project.ReadLanguages": true, "Modules.Browse": true, "Modules.ReadStatus": true, "Alarms.Browse": true };
+    "Project.ReadLanguages": true, "Modules.Browse": true, "Modules.ReadStatus": true, "Alarms.Browse": true, "DiagnosticBuffer.Browse": true };
 
   function failure(kind, message) {
     var error = new Error(message);

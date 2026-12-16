@@ -36,7 +36,10 @@ and is not a safety function.
 - **User management**, the anonymous user ("Everybody" on firmware V2.9, "Anonymous" from V3.1): tick
   **Read tags** and **Open user-defined web pages** only. The page logs in as this user with its empty
   password, so it carries no secret. On firmware V3.1 or later, also tick **Query diagnostics** for a node's
-  diagnostics from the CPU (below).
+  diagnostics and the CPU diagnostics view (below). Leave every other right unticked: anyone who can reach the CPU
+  holds the anonymous user's rights, with or without the page. Check again after a firmware update. After the FVT
+  1518F's update to V3.1 (2026-11-19), its anonymous user also had **Change operating mode** (STOP without a password),
+  **Back up PLC**, read files and read watch tables.
 - A **deploy user** for OP5's upload, with **Manage user-defined web pages**. Its password is typed at
   each upload and never stored.
 - Download the hardware configuration, then check that the collective F-signature is unchanged.
@@ -49,6 +52,10 @@ and is not a safety function.
 
 - Green OK, amber Warning, red Alarm. A dashed grey chip is **Unknown**; "Unknown - node failed" means
   the device's PROFINET node is down, so its own state cannot be known.
+- A device's own state is drawn as on the map, wherever it is shown: the Devices list's State column and the detail
+  panel's header carry the map's icon (interior + ring) and its words, e.g. "NOK, node error" or "OK (field
+  input), node not installed". The list's state choice picks by that look (Not OK, NOK, Alarm, Warning, Node
+  error, Not installed, Unknown, OK), and the list reads its kind's state members while it is open.
 - The polarity of the diagnosis bits (`diag.alarm_bit` / `diag.warning_bit` in `webui_params.yaml`) and of
   each member (`healthy` in `member_states.csv`) is config. The shipped values were confirmed live on the FVT
   1518F; a blank one shows Unknown, the raw value still shown.
@@ -56,7 +63,8 @@ and is not a safety function.
   device on it ("node not installed"). It also marks an e-stop or safety breaker flagged not installed on its own
   (`99_Commissioning.ESTOPSNotInstalled`, "not installed"). The program then simulates those devices' members, so
   the page reads their field I/O instead (the kind's `field` rule) and the detail panel labels their members
-  "(simulated)". The flag itself shows its real value.
+  "(simulated)". The flag itself shows its real value. On the overview that border is the icon's violet ring, dotted
+  for a device's own flag (below).
 - A lost connection greys every state and retries. "No read right" means the anonymous user lacks
   **Read tags** on the CPU.
 - **Configuration problems** lists the variables of `plant.json` the CPU does not know: the CPU runs
@@ -64,6 +72,25 @@ and is not a safety function.
 
 ## The overview
 
+- Every device and PROFINET node is one icon, on the drawing and in the schematic, with a legend above. The icon
+  keeps apart what the device is and what diagnosis says:
+  - **Interior: what it is.** Green when its `state` member in `member_states.csv` is healthy, red when it is not,
+    grey while unknown. For an e-stop that member is `01_Pushbutton` (TRUE = released), for a door `07_DOOR` …
+    Door Closed SAFE_STATE, and for a node `PROFINET_NODES_ALARM`. While the device is not installed (bypassed), the
+    program simulates that member, so the interior shows its field input instead, by the kind's `field` rule
+    (an e-stop's E input TRUE = green).
+  - **Ring: what diagnosis says.** It shows one ring, the first that applies:
+    - violet, solid: the node is not installed, or the device is on such a node;
+    - violet, dotted: the device's own not-installed flag;
+    - grey: the device's PROFINET node has failed;
+    - red: an alarm channel is active;
+    - orange: a warning channel is active.
+
+    No ring means none of these.
+- The overview reads the `state` members of its tab's devices every refresh while it is open: 283 more names on
+  FVT's Causes tab. The other views do not read them.
+- **Only not OK** hides the icons with a green interior and no ring, or only a violet one. The kind summaries count
+  the same way: NOK interiors, each ring, unknown, OK.
 - One tab per entry of `layout.overview_tabs`. The shipped **Causes** tab shows the e-stops, doors, encoders
   and safety breakers, and only the PROFINET nodes they are wired to (`nodes: wired`); **Other devices** shows
   the rest and every node. A kind no tab names joins the last tab.
@@ -72,6 +99,34 @@ and is not a safety function.
   this browser.
 - In the **Devices** lists, the locate button (**Show on layout**) opens the device's tab, zooms the drawing
   onto it and makes it pulse; a device without a position is shown in the schematic.
+
+## Filters and exports
+
+- The **Devices** lists, **Active faults**, both tabs of **CPU diagnostics** and a node's alarms each have a
+  **Filter**: one regular expression, matched without case against what the row shows. On a device that means its
+  state, FLD, name, IP, description, areas, diagnosis bits and node; on an alarm its time, status, producer, number and
+  texts. Examples: `^=ES-00(1|2)`, `wire break|failure`, `n00(29|30)-`. A pattern that does not compile is reported
+  under the box and not applied. Each list remembers its filter in this browser.
+- **Excel** and **CSV** save what the filter shows: the rows in view, with the live state at that moment. **Custom
+  data** saves the cells on screen. The file is named `<project>_<list>_<date>-<time>`.
+  - **Excel** (.xlsx): every cell is text, so an FLD's leading `=` is never read as a formula. The header row is
+    frozen and has Excel's filter buttons.
+  - **CSV**: UTF-8 with a BOM, comma-separated, CRLF line ends, for scripts and tools. Excel opens a CSV with its own
+    list separator, which is `;` in an Italian locale, and reads a cell starting with `=` as a formula, so open the
+    Excel file in Excel instead.
+
+## CPU diagnostics
+
+- The **CPU** view reads the CPU's own diagnostics, from firmware V3.1 with the anonymous user's **Query diagnostics**
+  right:
+  - **Active alarms** (`Alarms.Browse`): every active alarm, with its time, status, acknowledgement, producer and
+    texts.
+  - **Diagnostics buffer** (`DiagnosticBuffer.Browse`): the newest 100 to 3200 entries, as chosen, with their
+    short and long texts. The help text shows on hover.
+- Both are read when the view opens and on **Refresh**, never polled. A larger buffer read takes longer and holds up
+  the page's own reads while it runs.
+- Times are this browser's local time. The exports also carry the CPU's UTC time stamp.
+- On a CPU without the methods (the FVT 1518F before 2026-11-19, at V2.9.4), the view says what is needed.
 
 ## Notes
 
@@ -87,8 +142,9 @@ and is not a safety function.
 - What it shows depends on the CPU's firmware (the Web API methods it has):
   - **V4.1 or later:** the node's status (good, error, not reachable, maintenance, deactivated), its diagnostic
     texts, its modules with their status, and its active alarms. The node is found by its device name in TIA.
-  - **V3.1:** the node's active alarms only, matched by its name in the alarm text.
-  - **Older** (the FVT 1518F runs V2.9.4): a note saying what is needed.
+  - **V3.1** (the FVT 1518F since 2026-11-19): the node's active alarms only, matched by its name in the alarm text,
+    with the filter and the exports above.
+  - **Older:** a note saying what is needed.
 
 ## The plant drawing
 
@@ -97,14 +153,24 @@ and is not a safety function.
   `webui_positions.csv` beside it (`kind,fld,x,y`, in the drawing's own units).
 - The overview then shows the drawing with one live icon per device. Drag to pan; zoom with the wheel, two
   fingers or the buttons; click an icon for its details. **Schematic** shows the automatic grouping instead.
+- **Rotate** turns the drawing a quarter turn clockwise. The icons stay upright, and panning, zooming, Show on layout
+  and Edit positions work the same. The turn is kept in this browser for the project, so each screen can keep its
+  own. It changes nothing in the positions file.
 - **Edit positions** moves icons: drag one, or pick a device under **Not placed** and tap the drawing. **Unplace
   selected** takes an icon off, **Discard changes** goes back. **Download webui_positions.csv** gives the file;
   save it over the project's `webui_positions.csv`, run **650** again and upload the application. The page
   itself changes nothing on the CPU.
+- **Post-its** put free text on the drawing, for everyone who opens the page. In **Edit positions**, press **Add post-it**,
+  tap the drawing where it goes and type the text (up to 300 characters, line breaks kept) under **Selected post-it**.
+  Drag a post-it to move it, tap it to edit it, **Delete post-it** removes it; one left empty is dropped. A post-it
+  stays upright and readable at any zoom and turn, under the icons. **Download webui_postits.csv** gives the file
+  (`x,y,text`, the post-it's top-left corner in the drawing's units); save it beside `webui_positions.csv` in the
+  project's webui config, run **650** again and upload. Until then the post-its are kept in this browser like the moves.
+  PL5 ships an empty `webui_postits.csv`; a project that has no copy of its own uses that one.
 - Moves not downloaded yet are kept in this browser, like the notes, so a reload or a closed browser keeps them.
-  The toolbar counts them ("N change(s) not downloaded"). They are stored as edits over the project's positions,
-  so once the project's file holds the same position after 650 and the upload, the edit drops away. **Discard
-  changes** removes them. A browser that blocks storage keeps them only while the page is open, and asks before
+  The toolbar counts them ("2 position change(s), 1 post-it change(s) not downloaded"). They are stored as edits over the project's positions,
+  so once the project's file holds the same position after 650 and the upload, the edit drops away (the post-its
+  likewise, as a whole). **Discard changes** removes them, the post-its' too. A browser that blocks storage keeps them only while the page is open, and asks before
   leaving.
 - Phase 650 warns about a position that names no device of the plant, and notes the devices without a position
   (the edit mode lists them).
@@ -124,5 +190,5 @@ The simulator works only on a local address; on a CPU `?mock=1` is ignored. Opti
 - `&unknown=1` - one variable unknown to the CPU (Configuration problems);
 - `&fail=lost` - the link drops from 6 s to 16 s;
 - `&fail=rights` - every read refused (No read right);
-- `&fw=3.1` / `&fw=2.9` - a CPU with the alarms only / with no diagnostics methods, for the node diagnostics
-  (the default is V4.1).
+- `&fw=3.1` / `&fw=2.9` - a CPU with the alarms and the diagnostics buffer only / with no diagnostics methods, for
+  the node diagnostics and the CPU view (the default is V4.1).

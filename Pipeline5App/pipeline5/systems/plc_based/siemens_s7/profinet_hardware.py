@@ -264,11 +264,25 @@ def area_names(side: int) -> dict:
     return {"I": f"{partner}to{local}", "Q": f"{local}to{partner}"}
 
 
+# The areas' positions on the coupler, by NAME - the same on both sides (user 2026-12-15: the modules keep their
+# position, only the I/O address assignment changes with the side the PLC is connected to): X2toX1 first, X1toX2
+# second - the X1 order. On X1 that is IN then OUT, on X2 OUT then IN.
+AREA_POSITION_ORDER = ("X2toX1", "X1toX2")
+
+
+def area_directions_in_position_order(side: int) -> tuple:
+    """('I', 'Q') on X1, ('Q', 'I') on X2 - the directions in the order their areas take positions on the coupler."""
+    directions = area_names(side)
+    return tuple(sorted(directions, key=lambda d: AREA_POSITION_ORDER.index(directions[d])))
+
+
 def _transfer_areas(station, head, iocs, by_id, findings, spans) -> list:
     """A coupler's transfer-area module rows ([[C-031]]): per IOC row under its head, in document order, an IN
     area (TransferArea-IN, I Addr = the base) and an OUT area (TransferArea-OUT, Q Addr = the base), positions 1..n,
     NAMED by their direction across the coupler (user 2026-10-09): on a coupler whose head's Connector says X1 the
-    IN area is `X2toX1` and the OUT area `X1toX2` - X2 the other way round; a coupler carrying several interfaces
+    IN area is `X2toX1` and the OUT area `X1toX2` - X2 the other way round. The POSITIONS go by name, the same on
+    both sides (user 2026-12-15, `AREA_POSITION_ORDER`): `X2toX1` then `X1toX2` per interface - on X2 the OUT area
+    comes first; only the I/Q assignment follows the side. A coupler carrying several interfaces
     appends the interface name (`X1toX2_SORTER-01`) - TIA wants unique names on a device. A Connector naming
     neither X1 nor X2 is a `hw_ta_connector_unknown` WARN and the areas are named for X1 - the importer's side
     when no Connector designates one (user 2026-10-09: "op5 will default to 1st, which in this case is X1").
@@ -332,7 +346,7 @@ def _transfer_areas(station, head, iocs, by_id, findings, spans) -> list:
                                + ("y " if len(unrouted) == 1 else "ies ") + " | ".join(unrouted)
                                + " name no transfer area (only " + " / ".join(k for _m, k in TRANSFER_AREAS.values())
                                + ") - not written", where, str(ioc.get("uid", "")), doc=doc))
-        for direction in ("I", "Q"):
+        for direction in area_directions_in_position_order(side):
             area = directions[direction] + (f"_{name}" if several else "")
             model = TRANSFER_AREAS[direction][0]
             rec = by_id.get(model.upper())

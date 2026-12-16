@@ -18,9 +18,9 @@ from pipeline5.systems.plc_based.siemens_s7.symbols import SYMBOLS
 from pipeline5.truth.database import Database as DB
 from pipeline5.truth.datablocks import db_blocks_table, db_members_table
 
-ESTOP = os.path.join(paths.BLOCK_TEMPLATES_DIR, "TEMPLATE--v1.1--04_ESTOP.xml")
+ESTOP = os.path.join(paths.BLOCK_TEMPLATES_DIR, "TEMPLATE--v1.2--04_ESTOP.xml")
 ZONE = os.path.join(paths.BLOCK_TEMPLATES_DIR, "TEMPLATE--v1.0--03_Zone Cumulative.xml")
-AREA_1 = ["AREA 1 Q", "AREA 1 Q_Delayed", "AREA 1 RESET", "AREA 1 POWER ENABLED"]
+AREA_1 = ["AREA 1 Q", "AREA 1 Q_Delayed", "AREA 1 RESET", "AREA 1 POWER ENABLED", "AREA 1 AWAITING RESET"]
 
 
 def _db(members, dbs=("02_COM", "05_EM_STATE")) -> DB:
@@ -48,6 +48,7 @@ def _estop_row(pb="AREA 1 PB", fdb="AREA 1 FDB") -> dict:
             "05_EM_STATE.{matrix_area}_Q": "AREA 1 Q", "05_EM_STATE.{matrix_area}_Q_DELAYED": "AREA 1 Q_Delayed",
             "05_EM_STATE.{matrix_areas.1}_RESET": "AREA 1 RESET",
             "05_EM_STATE.{matrix_area}_POWER_CUT": "AREA 1 POWER ENABLED",
+            "05_EM_STATE.{matrix_area}_AWAITING_RESET": "AREA 1 AWAITING RESET",
             "SPEED_STATE_REC.SORTER_{index}_ENCODER_HEALTHY": ""}
 
 
@@ -88,7 +89,7 @@ def test_a_struct_member():
 def test_a_stale_member_rule_fails_the_template_filled_block():
     """The stale-config case: the project's datablock_members.csv still declares AREA 1's push-button cumulative by an
     old name while 04_ESTOP's builder writes the new one - the row is read through the template's own network
-    (TemplateType 02 of the shipped v1.1: a slot only another network wires, DOORS, is no reference), and the
+    (TemplateType 02 of the shipped v1.2: a slot only another network wires, DOORS, is no reference), and the
     reference is a located blocking FAIL naming the symbol."""
     database = _db([("02_COM", "AREA 1 PUSHBUTTONS"), ("02_COM", "AREA 1 FDB")]
                    + [("05_EM_STATE", m) for m in AREA_1])
@@ -124,17 +125,17 @@ def test_an_untraceable_row_is_skipped():
 
 def test_the_ready_fc_xml_by_network():
     """A block PL5 renders READY (03 Zone Cumulative): every variable its rendered networks wire - the coil it writes
-    and the members it ANDs - located by network and its title."""
+    and the members it ANDs - located by network and its title (the member in C-052's spelling)."""
     rows = [{"script_type": "E1/2", "matrix_areas": ["AREA 1"], "areas_description": ["Infeed"],
              "name_in_db": name, "datablocks": ["01_Pushbutton"]} for name in ("PB_A", "PB_B")]
     table = builders.build_03_zone_cumulative(Database(rows))
     xml = xml_emit.EMIT_FUNCS["fc_xml"](table, ZONE, "03_Zone Cumulative")
     database = _db([("01_Pushbutton", "PB_A"), ("02_COM", "AREA 1 PUSHBUTTONS")], dbs=("01_Pushbutton", "02_COM"))
     eq([(b, w) for b, w, _p in mr.references(database, ready_xml={"03_Zone Cumulative": xml})],
-       [("03_Zone Cumulative", "network 1 (AREA 1 PB - Infeed)")] * 3, "the two inputs and the coil")
+       [("03_Zone Cumulative", "network 1 (AREA 1 E-STOP_PUSHBUTTONS - Infeed)")] * 3, "the two inputs and the coil")
     eq(mr.undeclared(database, mr.references(database, ready_xml={"03_Zone Cumulative": xml})),
-       [("03_Zone Cumulative", "network 1 (AREA 1 PB - Infeed)", '"01_Pushbutton"."PB_B"'),
-        ("03_Zone Cumulative", "network 1 (AREA 1 PB - Infeed)", '"02_COM"."AREA 1 PB"')])
+       [("03_Zone Cumulative", "network 1 (AREA 1 E-STOP_PUSHBUTTONS - Infeed)", '"01_Pushbutton"."PB_B"'),
+        ("03_Zone Cumulative", "network 1 (AREA 1 E-STOP_PUSHBUTTONS - Infeed)", '"02_COM"."AREA 1 E-STOP_PUSHBUTTONS"')])
 
 
 def test_the_ready_scl_by_region():

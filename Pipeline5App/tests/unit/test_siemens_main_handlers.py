@@ -1519,7 +1519,7 @@ def test_an_incomplete_sorter_area_halts_800():
 def test_a_member_rule_older_than_its_builder_halts_800():
     """C-053 through the REAL 800 handler on the fixture: the project's datablock_members.csv still names the zone
     push-button cumulative the way an older builder did (here `{$area} PUSHBUTTONS`), while the builders write
-    `<area> PB` - every 03 network that writes one and every 04_ESTOP row that reads one is a blocking
+    `<area> E-STOP_PUSHBUTTONS` (C-052's spelling) - every 03 network that writes one and every 04_ESTOP row that reads one is a blocking
     `blk_undeclared_member` FAIL naming the symbol, recorded, and phase 800 writes no block. The clean fixture (every
     other test here) raises none: the shipped rules declare all the builders reference."""
     import glob
@@ -1529,7 +1529,7 @@ def test_a_member_rule_older_than_its_builder_halts_800():
     shipped = config.load_db_elements
 
     def an_older_rule():
-        return [dict(e, member="{$area} PUSHBUTTONS") if (e["db_name"], e["member"]) == ("02_COM", "{$area} PB") else e
+        return [dict(e, member="{$area} PUSHBUTTONS") if (e["db_name"], e["member"]) == ("02_COM", "{$area} E-STOP_PUSHBUTTONS") else e
                 for e in shipped()]
     config.load_db_elements = an_older_rule
     try:
@@ -1540,10 +1540,10 @@ def test_a_member_rule_older_than_its_builder_halts_800():
     eq(host.halted, True, "800 halts")
     found = sorted({(f.location.split(" / ")[0], f.detail.split(",")[0]) for batch in host.rendered for f in batch
                     if f.type == "blk_undeclared_member"})
-    areas = sorted({f.detail.split('"."')[1].rsplit(" PB", 1)[0] for batch in host.rendered for f in batch
+    areas = sorted({f.detail.split('"."')[1].rsplit(" E-STOP_PUSHBUTTONS", 1)[0] for batch in host.rendered for f in batch
                     if f.type == "blk_undeclared_member"})
     ok(areas, "some area's cumulative is named")
-    eq(found, sorted({(block, f'references "02_COM"."{area} PB"') for area in areas
+    eq(found, sorted({(block, f'references "02_COM"."{area} E-STOP_PUSHBUTTONS"') for area in areas
                       for block in ("03_Zone Cumulative", "04_ESTOP")}), "both blocks, every area, nothing else")
     record = Database([validation_issues_table()]).load(paths._BUILTIN_DATABASE)
     eq(sorted({(r["phase"], r["severity"]) for r in record["validation_issues"] if r["type"] == "blk_undeclared_member"}),

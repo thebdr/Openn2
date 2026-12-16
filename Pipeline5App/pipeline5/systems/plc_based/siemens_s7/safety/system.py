@@ -39,6 +39,18 @@ def _emit_fc(kind):
     return write
 
 
+def _emit_schmersal_ack(block, table, ctx):
+    """emit='schmersal_ack_xml': 09_Schmersal Acknowledge's ready F-FC in the PLC's Program blocks. Its shared TP's
+    single instance is an F_TP system instance TIA creates itself (no XML: TIA refuses to export or import it). A
+    project without a Schmersal box ships no FC, and an earlier run's is removed."""
+    if not _fc_xml.schmersal_rows(table):
+        stale = os.path.join(ctx["import_dir"], f"{block['name']}.xml")
+        if os.path.exists(stale):
+            os.remove(stale)
+        return ""
+    return _emit_fc("schmersal_ack_xml")(block, table, ctx)
+
+
 def _diag_config_dir() -> str:
     """The 640 open target: the folder ACTUALLY supplying this system's diagnosis config - resolved
     through the 4-tier walk (a project override opens the project's folder, else this package's)."""
@@ -61,6 +73,7 @@ SYSTEM = System(
         "scl": _emit_scl,
         "fc_xml": _emit_fc("fc_xml"),
         "fdback_xml": _emit_fc("fdback_xml"),
+        "schmersal_ack_xml": _emit_schmersal_ack,
         "instance_dbs": _creation_csv.write_instance_dbs_emit,   # the 830 InstanceDBs.csv (not a block kind)
     },
     builders=BuilderRegistry(),

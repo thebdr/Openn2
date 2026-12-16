@@ -18,9 +18,13 @@ PAGE = ("index.html", "app.js", "app.css", "icons.svg")
 PAGE_BUDGET = 500 * 1024          # what every browser loads besides the project's data (user 2026-11-06; 120 KB before)
 MOCK_BUDGET = 24 * 1024           # the dev preview's simulator, loaded only on a local host
 READ_ONLY = {"Api.Login", "Api.Logout", "Api.Browse", "PlcProgram.Read", "PlcProgram.Browse",
-             # a PROFINET node's diagnostics on newer firmware (js/71_nodediag.js) - reads that need read_diagnostics
-             "Project.ReadLanguages", "Modules.Browse", "Modules.ReadStatus", "Alarms.Browse"}
-NAMESPACES = {"http://www.w3.org/2000/svg"}
+             # a PROFINET node's and the CPU's diagnostics on newer firmware (js/71_nodediag.js, js/72_cpudiag.js) -
+             # reads that need read_diagnostics
+             "Project.ReadLanguages", "Modules.Browse", "Modules.ReadStatus", "Alarms.Browse", "DiagnosticBuffer.Browse"}
+# XML namespace names, never fetched: SVG's, and the Excel export's (js/05_xlsx.js builds every one from this base)
+NAMESPACES = {"http://www.w3.org/2000/svg", "http://schemas.openxmlformats.org/"}
+# the lists that filter by a regular expression and export what it shows (user 2026-11-19); custom data exports only
+FILTERED = ("js/61_lists.js", "js/64_faults.js", "js/71_nodediag.js", "js/72_cpudiag.js")
 
 
 def _files():
@@ -183,10 +187,90 @@ def test_the_positions_round_trip():
     eq(sorted(image - {"file", "width", "height", "view_box"}), [], "only what 650 measures (webui_project.measure)")
 
 
+def test_the_postits_round_trip():
+    """[[C-050]] the drawing's post-its (user 2026-11-26): edit mode exports webui_postits.csv (SD.postitsCsv) - the
+    loader's columns, CRLF, csv quoting - and such a file loads back through config.load_webui_postits exactly; the
+    page reads plant.layout.postits, keeps its edits per project and its post-it text short of the loader's limits."""
+    import tempfile
+    from pipeline5.config import loaders
+    js = _part(_text(_files(), "app.js"), "js/55_drawing.js")
+    exporter = js[js.index("SD.postitsCsv = function"):]
+    head = re.search(r'var rows = \[\[([^\]]*)\]\];', exporter)
+    ok(head, "the post-its exporter's header row")
+    eq(tuple(re.findall(r'"([a-z]+)"', head.group(1))), loaders.WEBUI_POSTIT_COLUMNS, "the loader's columns")
+    ok('SD.download("webui_postits.csv", SD.postitsCsv(posts)' in js, "Download webui_postits.csv")
+    ok("ctx.plant.layout.postits" in js and '"pl5-postits-v1:"' in js, "the project's post-its, this browser's edits")
+    text = 'x,y,text\r\n1840.3,1368.4,Maintenance area: guard removed\r\n608.0,699.5,"Ask ""Luca"", 214\nnext"\r\n'
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "webui_postits.csv")
+        open(path, "w", newline="", encoding="utf-8").write(text)
+        rows = config.load_webui_postits(path=path)
+    eq(rows, [{"x": 1840.3, "y": 1368.4, "text": "Maintenance area: guard removed"},
+              {"x": 608.0, "y": 699.5, "text": 'Ask "Luca", 214\nnext'}], "read back as written")
+
+
 def test_every_kind_icon_is_drawn():
     svg = _text(_files(), "icons.svg")
     for kind in config.load_webui_kinds():
         ok(f'<symbol id="{kind["icon"]}"' in svg, f"device_kinds.csv {kind['kind']}: icons.svg#{kind['icon']}")
+    views = re.findall(r'SD\.view\("([a-z]+)", \{[^}]*?\bicon: "([a-z]+)"', _text(_files(), "app.js"))
+    ok(len(views) >= 10, f"{len(views)} views found")
+    for view, icon in views:
+        ok(f'<symbol id="{icon}"' in svg, f"view {view}: icons.svg#{icon}")
+
+
+def test_filters_and_exports():
+    """[[C-050]] (user 2026-11-19): every list of FILTERED filters by one regular expression (SD.regexFilter) and
+    exports what it shows (SD.exportButtons, Excel or csv); custom data exports. The Excel writer builds its namespace
+    names from one base, and writes text cells only (inline strings: an FLD's "=" never a formula). The workbooks
+    themselves are checked by opening them (evidence)."""
+    js = _text(_files(), "app.js")
+    for name in FILTERED:
+        part = _part(js, name)
+        ok("SD.regexFilter(" in part and "SD.exportButtons(" in part, f"{name}: a regex filter and the exports")
+    ok("SD.exportButtons(" in _part(js, "js/66_custom.js"), "custom data exports")
+    ok('new RegExp(source, "i")' in _part(js, "js/00_util.js"), "one pattern, case-insensitive")
+    xlsx = _part(js, "js/05_xlsx.js")
+    eq(re.findall(r'"(https?://[^"]*)"', xlsx), ["http://schemas.openxmlformats.org/"], "one namespace base")
+    eq(re.findall(r'\bt=\\"([a-zA-Z]+)\\"', xlsx), ["inlineStr"], "every cell an inline string")
+    ok("<f>" not in xlsx and "<v>" not in xlsx, "no formula, no value cell")
+
+
+def test_the_overview_icon():
+    """[[C-050]] (user 2026-11-26): the overview draws every device and node as one icon (ev.look) - its interior
+    what it is (ok / nok / unknown / stale), its ring what diagnosis says (alarm / warning / node / ni / niown). Every
+    state the model can give has its text and its style, the legend shows every ring, and the overview reads its
+    tab's `state` members while it is open. The icons themselves are checked in the mock preview (evidence)."""
+    files = _files()
+    js, css = _text(files, "app.js"), _text(files, "app.css")
+    model, util, overview = _part(js, "js/20_model.js"), _part(js, "js/00_util.js"), _part(js, "js/60_overview.js")
+    fills = set(re.findall(r"\b(ok|nok|unknown|stale)(?=:)", re.search(r"SD\.FILL_TEXT = \{([^}]*)\}", util).group(1)))
+    eq(fills, {"ok", "nok", "unknown", "stale"}, "every interior has its text")
+    rings = {"alarm", "warning", "node", "ni", "niown"}
+    eq(set(re.findall(r'\b(alarm|warning|node)\b(?=:)', re.search(r"SD\.RING_TEXT = \{([^}]*)\}", util).group(1))),
+       {"alarm", "warning", "node"}, "every diagnosis ring has its text (ni / niown: SD.NI)")
+    for f in fills:
+        ok(f".f-{f}" in css, f"app.css styles the interior f-{f}")
+    for r in rings:
+        ok(f".r-{r}" in css, f"app.css styles the ring r-{r}")
+        ok(f'"{r}"' in model or r in ("alarm", "warning"), f"the model gives the ring {r}")
+        ok(re.search(r'legendItem\("[a-z]+", "%s"' % r, overview), f"the legend shows the ring {r}")
+    ok("ev.look[" in model and "look: {}" in model, "the model's look per entity")
+    ok('poller.watch("overview"' in overview and 'm.role === "state"' in overview and 'poller.unwatch("overview")' in overview,
+       "the overview reads its tab's state members while open")
+
+
+def test_the_drawing_turns():
+    """[[C-050]] (user 2026-11-26): the plant drawing turns by quarter turns, kept in this browser per project - the
+    drawing and its icons in one rotated group, the viewBox in the turned frame, each icon turned back upright, a
+    stored value that is no quarter turn ignored. The geometry (icons on their points, upright, zoom anchor, drag,
+    Show on layout) is checked in the mock preview (evidence)."""
+    js = _part(_text(_files(), "app.js"), "js/55_drawing.js")
+    ok('"pl5-layout-turn-v1:"' in js and "localStorage.setItem(turnKey" in js, "kept in this browser, per project")
+    ok("[0, 90, 180, 270].indexOf(turn) < 0" in js, "only a quarter turn is taken from storage")
+    ok('svg("g", { class: "world" })' in js and "world.appendChild(layer)" in js, "the drawing and its icons turn together")
+    ok('" rotate(" + -turn + ")"' in js, "each icon turns back upright")
+    ok("toFrame(world," in js and "toFrame(view," in js, "edits map through the turned drawing, zoom through the view")
 
 
 if __name__ == "__main__":
@@ -202,5 +286,9 @@ if __name__ == "__main__":
         ("the_mock_only_on_a_local_host", test_the_mock_only_on_a_local_host),
         ("the_plant_keys_it_reads_exist", test_the_plant_keys_it_reads_exist),
         ("the_positions_round_trip", test_the_positions_round_trip),
+        ("the_postits_round_trip", test_the_postits_round_trip),
         ("every_kind_icon_is_drawn", test_every_kind_icon_is_drawn),
+        ("filters_and_exports", test_filters_and_exports),
+        ("the_overview_icon", test_the_overview_icon),
+        ("the_drawing_turns", test_the_drawing_turns),
     ]))

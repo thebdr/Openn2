@@ -41,3 +41,15 @@ diagnosis:
   # The DiagList CSV cell placeholder replaced by each entry's PLC binding - must match the expression
   # cells in diagnosis/diagnosis_columns.csv.
   plc_binding_placeholder: "$PLC_Binding$"
+
+schmersal_ack:
+  # 09_Schmersal Acknowledge (F-FC over the SFR / SFA pairs a project's reaction schmersal_sfb_ack spawns with
+  # the SchmersalSfbAck template): the operator's global acknowledge -> ONE shared TP of pulse_time; per box,
+  # the TP's Q AND its request -> its acknowledge output (user 2026-12-15).
+  # ack_global = the DB + member of the global F-I/O acknowledge (the ACK_GL instance's ACK_GLOB input).
+  # The manual: an acknowledgement pulse of 500 ms (+/- 150 ms).
+  ack_global: [ACK_GL, ACK_GLOB]
+  pulse_time: T#500ms
+  # The shared TP's single instance (an F_TP system instance: TIA creates it - open 09, Call options on the TP,
+  # Single instance - it cannot be imported as XML).
+  instance: TP_SchmersalAck

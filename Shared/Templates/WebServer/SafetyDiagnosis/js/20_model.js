@@ -14,6 +14,12 @@
 //   failed) takes its state from its field I/O instead (ev.field): its kind's `field` rule - {type, healthy} = that
 //   tag at that value, {a, b} = each a-tag differing from the b-tag of its channel (KI != KQ) - Unknown without a
 //   rule or a value.
+// - The overview's icon (user 2026-11-26), ev.look = {fill, ring}, keeps apart what the device is and what diagnosis
+//   says. fill: its `state` member (member_states.csv - an e-stop's 01_Pushbutton, TRUE = released) healthy = ok,
+//   not = nok; while bypassed (not installed: the member is simulated) its field input by the kind's rule instead;
+//   unknown without a value (the overview reads the state members of its tab), stale without data. ring: ni (a node
+//   not installed, or a device on one), niown (a device's own not-installed flag), else node (its PROFINET node
+//   failed), else alarm / warning (an active channel), else none.
 (function (SD) {
   "use strict";
 
@@ -138,16 +144,9 @@
     return out;
   };
 
-  // the states of some devices / nodes in one evaluation: {ok, warning, alarm, unknown, node, stale, ni}
-  Model.prototype.count = function (ev, entities) {
-    var counts = { ok: 0, warning: 0, alarm: 0, unknown: 0, node: 0, stale: 0, ni: 0 };
-    entities.forEach(function (e) { counts[ev.entity[e.id]] += 1; counts.ni += ev.ni[e.id] ? 1 : 0; });
-    return counts;
-  };
-
   // everything the views show for one snapshot
   Model.prototype.evaluate = function (snap) {
-    var self = this, ev = { snap: snap, entity: {}, cabinet: {}, area: {}, sorter: {}, faults: [], ni: {}, field: {} };
+    var self = this, ev = { snap: snap, entity: {}, cabinet: {}, area: {}, sorter: {}, faults: [], ni: {}, field: {}, look: {} };
     this.plant.cabinets.forEach(function (cab) {
       var channels = {};
       cab.bits.forEach(function (b) { channels[(b.warning ? "w" : "a") + b.bit] = self.channel(snap, cab, b.bit, b.warning); });
@@ -165,15 +164,27 @@
         return m.role === "not_installed" && ["ok", "unknown", "stale"].indexOf(self.member(snap, m).state) < 0;
       }) && "own";
     }
+    // the look's interior from the `state` members: all healthy = ok, one not = nok, else unknown
+    function fill(e) {
+      if (!snap.fresh) { return "stale"; }
+      var states = (e.members || []).filter(function (m) { return m.role === "state"; }).map(function (m) { return self.member(snap, m).state; });
+      return states.some(function (s) { return ["ok", "unknown", "stale"].indexOf(s) < 0; }) ? "nok"
+        : states.length && states.every(function (s) { return s === "ok"; }) ? "ok" : "unknown";
+    }
+    function ring(state) { return state === "alarm" || state === "warning" ? state : ""; }
     this.plant.nodes.forEach(function (n) {
       ev.entity[n.id] = own(n);
       ev.ni[n.id] = flagged(n);
+      ev.look[n.id] = { fill: fill(n), ring: ev.ni[n.id] ? "ni" : ring(ev.entity[n.id]) };
     });
     this.plant.devices.forEach(function (d) {
       var failed = (d.nodes || []).some(function (n) { return ev.entity[n] === "alarm"; });
       ev.ni[d.id] = flagged(d) || (d.nodes || []).some(function (n) { return ev.ni[n]; }) && "node";
       ev.field[d.id] = ev.ni[d.id] && !failed;
       ev.entity[d.id] = failed && snap.fresh ? "node" : !snap.fresh ? "stale" : ev.field[d.id] ? self.fieldState(snap, d) : own(d);
+      ev.look[d.id] = { fill: !snap.fresh ? "stale" : !ev.ni[d.id] ? fill(d) : !ev.field[d.id] ? "unknown"
+        : { ok: "ok", alarm: "nok" }[ev.entity[d.id]] || "unknown",
+        ring: ev.ni[d.id] === "own" ? "niown" : ev.ni[d.id] ? "ni" : failed && snap.fresh ? "node" : ring(own(d)) };
     });
     this.plant.areas.forEach(function (a) {
       var members = a.members.map(function (m) { return self.member(snap, m); });

@@ -245,11 +245,16 @@ def python():
     return VENV_PYTHON if os.path.exists(VENV_PYTHON) else sys.executable
 
 
-def build_command(card, resume=False, update=False):
+def build_command(card, resume=False, update=False, nodes=None, reconfigure=True):
     """build_from_handoff.py of a card - SYCON.net driven; its log `build.log` / `build_resume.log` / `build_update.log`
-    in the card's _PL_Logs. `update`: the existing project brought up to the table (a station the project has by
-    PROFINET name is skipped whole, its other nodes kept, the new ones added - user 2026-10-26, OP5's rule)."""
+    in the card's _PL_Logs. `update`: the existing project brought up to the table (the new stations added, the
+    existing ones keep name and IP and get the table's configuration unless `reconfigure` is off, its other nodes
+    kept - user 2026-10-26 / 2026-12-11); `nodes` (names or patterns) limits an update to those stations."""
     flag = ["--update"] if update else (["--resume"] if resume else [])
+    if update and nodes:
+        flag += ["--nodes", ",".join(nodes)]
+    if update and not reconfigure:
+        flag += ["--no-reconfigure"]
     argv = [python(), "-I", os.path.join(APP, "scripts", "build_from_handoff.py"), "--handoff", card.handoff,
             "--out", card.project_path, "--report", card.report_path, "--base", BASE_PROJECT] + flag
     label = "update card %d" % card.number if update else "build card %d%s" % (card.number, " (resume)" if resume else "")

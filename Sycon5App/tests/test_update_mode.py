@@ -95,6 +95,62 @@ def test_an_update_leaves_a_named_controller_and_fails_an_unnamed_one():
     assert "FAIL controller name of station n0001-c (read 'controller')" in v.lines, "an update names an unnamed controller - the read-back must show it"
 
 
+# ---- the target nodes and the reconfiguration (user 2026-12-11) ------------------------------------------------- #
+def test_the_target_nodes_select_by_name_or_pattern():
+    h = handoff_of([station("n0036-lh01-k1", "192.168.7.36"), station("n0056-lh01-k2", "192.168.7.56"),
+                    station("n0066-lh02-k1", "192.168.7.66"), station("n0030-lh01-tb04-in1", "192.168.7.30")])
+    assert consumer.select_stations(h, None) == {s["station_name"] for s in h.stations}
+    assert consumer.select_stations(h, ["N0056-LH01-K2", "*-lh0?-k1"]) == {"n0056-lh01-k2", "n0036-lh01-k1", "n0066-lh02-k1"}
+    assert consumer.select_stations(h, ["n0056-*", "n9999-typo"]) == {"n0056-lh01-k2"}, "an unmatched pattern is logged, not fatal"
+    with pytest.raises(consumer.SyconError):
+        consumer.select_stations(h, ["n0086-lh04-k2"])           # nothing of this card: the wrong card or a typo
+
+
+def test_the_update_plan_adds_reconfigures_skips_and_leaves_out():
+    h = handoff_of([station("n0036-lh01-k1", "1"), station("n0056-lh01-k2", "2"), station("n0030-tb", "3"), station("n0099-new", "4")])
+    saved = {"n0036-lh01-k1", "n0030-tb"}
+    add, recon, skipped, untargeted = consumer.plan_update(h, saved, {"n0036-lh01-k1", "n0056-lh01-k2"})
+    assert [s["station_name"] for s in add] == ["n0056-lh01-k2"] and [s["station_name"] for s in recon] == ["n0036-lh01-k1"]
+    assert skipped == {"n0030-tb"} and untargeted == {"n0099-new"}, "an untargeted station is neither touched nor added"
+    add, recon, skipped, untargeted = consumer.plan_update(h, saved, {s["station_name"] for s in h.stations}, reconfigure=False)
+    assert not recon and skipped == saved and not untargeted and len(add) == 2, "reconfigure off: OP5's rule, the existing skipped whole"
+    add, recon, skipped, _u = consumer.plan_update(h, saved, {s["station_name"] for s in h.stations})
+    assert {s["station_name"] for s in recon} == saved and not skipped, "the default: every existing station reconfigured"
+
+
+def test_a_reconfigured_station_is_compared_but_keeps_its_ip_and_label():
+    s = station("n0036-lh01-k1", "192.168.7.36", symbolic="036")
+    h = Handoff(folder="", controller={"station_name": "n0001-c", "ip_address": "192.168.1.1"}, stations=[s, station("n0099-x", "9")],
+                modules={"n0036-lh01-k1": [{"station_name": "n0036-lh01-k1", "slot": "1", "subslot": "2", "module_id": "",
+                                            "module_text": "Disabled", "parameters": "", "comment": ""}]})
+    dev = device("n0036-lh01-k1", "192.168.7.99")
+    dev.symbolic, dev.submodules = "036_HAND", {(1, 2): "IO-Link In/Out  2/ 2 Byte + PQI"}
+    p = Project(path="", devices=[controller("n0001-c", "192.168.1.1", [("n0036-lh01-k1", "192.168.7.99")]), dev])
+    v = consumer.verify(h, p, {}, skipped=set(), keep_extras=True, kept_identity={"n0036-lh01-k1"}, untargeted={"n0099-x"})
+    assert "NOTE station n0036-lh01-k1 IP 192.168.7.99 kept (table 192.168.7.36) - an update leaves an existing station's address" in v.lines
+    assert lines(v, "NOTE station n0036-lh01-k1 symbolic name '036_HAND' kept")
+    assert "NOTE station n0099-x is not a target node - not added (update)" in v.lines
+    assert lines(v, "FAIL station n0036-lh01-k1 slot 1 sub 2"), "the ports ARE compared: a reconfigure that failed shows"
+    dev.submodules = {(1, 2): "Disabled"}
+    assert consumer.verify(h, p, {}, skipped=set(), keep_extras=True, kept_identity={"n0036-lh01-k1"}, untargeted={"n0099-x"}).failed == 0
+
+
+def test_an_untargeted_station_is_not_required_in_the_export(tmp_path):
+    body = ('<?xml version="1.0"?><ProcessData><Controller displayName="CIFX_RE_PNM[CIFX RE/PNM]&lt;n0001-c&gt;(#1)"><Channel>'
+            '<Device displayName="AL1202[AL1202]&lt;n0002-a&gt;(#2)"/></Channel></Controller></ProcessData>')
+    path = str(tmp_path / "p.xml")
+    open(path, "w", encoding="utf-8").write(body)
+    h = handoff_of([station("n0002-a", "2"), station("n0003-b", "3")])
+    v = consumer.Verification()
+    consumer.verify_exports(v, h, path, str(tmp_path / "config.nxd"), untargeted={"n0003-b"})
+    assert not lines(v, "FAIL process data export lists"), v.lines
+
+
+def test_nodes_need_an_update():
+    with pytest.raises(consumer.SyconError):
+        consumer.build("nowhere", "x.spj", "base.spj", nodes=["n0056-*"])
+
+
 # ---- the canvas of an update ----------------------------------------------------------------------------------- #
 def canvas_fixture(tmp_path):
     spec = importlib.util.spec_from_file_location("tc", os.path.join(HERE, "test_canvas.py"))
@@ -147,6 +203,9 @@ def test_the_update_command(tmp_path):
     assert cmd.label == "update card 1" and cmd.argv[-1] == "--update" and "--resume" not in cmd.argv and cmd.drives_sycon
     assert cmd.log == os.path.join(c1.logs_dir, "build_update.log")
     assert ws.build_command(c1).argv[-1] != "--update"
+    cmd = ws.build_command(c1, update=True, nodes=["n0056-lh01-k2", "*-lh01-k1"], reconfigure=False)
+    assert cmd.argv[-4:] == ["--update", "--nodes", "n0056-lh01-k2,*-lh01-k1", "--no-reconfigure"]
+    assert "--nodes" not in ws.build_command(c1, nodes=["x"]).argv, "a selection is an update's alone"
 
 
 def test_the_update_button_follows_the_project(tmp_path):

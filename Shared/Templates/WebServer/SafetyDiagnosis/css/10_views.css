@@ -25,6 +25,11 @@
 .toolbar input[type=search], .toolbar select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel); color: var(--fg); min-width: 0; }
 .toolbar input[type=search] { flex: 1 1 220px; }
+.rxbox { flex: 1 1 240px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rxbox input[type=search] { flex: none; width: 100%; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.rxbox .note { margin: 0; }
+.stamp { white-space: nowrap; }
+@media (max-width: 599px) { .stamp { white-space: normal; overflow-wrap: normal; word-break: normal; min-width: 9.4em; } }
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel); cursor: pointer; text-decoration: none; color: var(--fg); }
 .btn:hover { background: var(--hover); } .btn[disabled] { opacity: .5; cursor: default; }
@@ -49,13 +54,32 @@
 .loc { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--line); }
 .loc > b { flex: 0 0 92px; font-size: 12.5px; color: var(--muted); padding-top: 6px; overflow-wrap: anywhere; }
 .tiles { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 0; min-width: 0; }
-.tile { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px 3px 5px; border-radius: 6px; cursor: pointer;
-  border: 1px solid var(--c); background: var(--cb); color: var(--c); font-size: 12px; font-weight: 600; max-width: 100%; }
-.tile .ico { width: 16px; height: 16px; }
-.tile span { color: var(--fg); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile.s-node, .tile.s-unknown { border-style: dashed; }
-.tile.s-stale { opacity: .6; }
+.tile { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px 1px 1px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg); font-size: 12px; max-width: 100%; }
+.tile .lkico { width: 24px; height: 24px; flex: none; }
+.tile span { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile.sel { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* the overview's icon (user 2026-11-26): the interior is what the device is - f-ok green, f-nok red, f-unknown /
+   f-stale grey - and the ring what diagnosis says - r-alarm red, r-warning orange, r-node grey (its PROFINET node
+   failed), r-ni violet (not installed: the node, or a device on it), r-niown violet dotted (a device's own flag) */
+.f-ok { --f: var(--ok-fill); } .f-nok { --f: var(--alarm); } .f-unknown, .f-stale { --f: var(--unknown); }
+.r-alarm { --r: var(--alarm); } .r-warning { --r: var(--warning); } .r-node { --r: var(--unknown); } .r-ni, .r-niown { --r: var(--ni); }
+.lk .body { fill: var(--f); stroke: rgba(0, 0, 0, .3); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.lk .glyph { color: #fff; }
+.lk.f-ok .glyph { color: #173a0c; }   /* the bright green interior (user 2026-11-26) takes a dark glyph */
+.lk .ring { fill: none; stroke: var(--r, transparent); stroke-width: 2.6px; vector-effect: non-scaling-stroke; }
+.lk.r-niown .ring { stroke-dasharray: 0.1 4.6; stroke-linecap: round; stroke-width: 3px; }
+.lk .halo { fill: none; stroke: none; vector-effect: non-scaling-stroke; }
+.lk.f-stale .body, .lk.f-stale .glyph { opacity: .55; }
+.lkico { display: block; overflow: visible; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0 0 8px; font-size: 12.5px; }
+.legend .grp { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.legend .it { display: inline-flex; align-items: center; gap: 3px; }
+.legend .lkico { width: 20px; height: 20px; }
+/* the map's icon + its text where a device's state is listed (the Devices list, the detail panel; user 2026-12-16) */
+.lkbadge { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.lkbadge .lkico { width: 20px; height: 20px; flex: none; }
+.chip.rg { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--r); }
 
 /* tables */
 .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
@@ -112,11 +136,11 @@ table.grid td.idx { width: 1%; white-space: nowrap; }
 .filterbox { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; margin-bottom: 6px; }
 
 /* "Show on layout": the found icon / tile pulses a few times */
-.pin.find circle, .pin.find rect { animation: find-pin .6s ease-in-out 4 alternate; }
+.pin.find .halo { stroke: var(--focus); animation: find-pin .6s ease-in-out 4 alternate; }
 .tile.find { animation: find-tile .6s ease-in-out 4 alternate; }
-@keyframes find-pin { from { stroke-width: 3.5px; } to { stroke-width: 9px; } }
+@keyframes find-pin { from { stroke-width: 3px; } to { stroke-width: 9px; } }
 @keyframes find-tile { from { outline-offset: 1px; } to { outline-offset: 6px; } }
-@media (prefers-reduced-motion: reduce) { .pin.find circle, .pin.find rect, .tile.find { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pin.find .halo, .tile.find { animation: none; } }
 td.notetext { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 160px; }
 .tile.noted { position: relative; }
 .tile.noted::after { content: ""; position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%;
@@ -135,25 +159,28 @@ td.notetext { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 160px; 
   background: #fff; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .plantsvg { display: block; width: 100%; height: 100%; cursor: grab; }
 .plantsvg.panning { cursor: grabbing; }
-.pin { color: var(--c); cursor: pointer; }
-.pin circle, .pin rect { fill: var(--cb); stroke: var(--c); stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
-.pin.s-node circle, .pin.s-unknown circle, .pin.s-node rect, .pin.s-unknown rect { stroke-dasharray: 3 2; }
-/* a node flagged not installed, and the devices on it: a violet border over the state's colour */
-.pin.ni circle, .pin.ni rect { stroke: var(--ni); stroke-width: 2.6px; stroke-dasharray: none; }
-.tile.ni { border: 2px solid var(--ni); }
+.pin { cursor: pointer; }
+/* a device list's chip of a not-installed device (61_lists.js): a violet border over the state's colour */
 .chip.ni { box-shadow: inset 0 0 0 1.5px var(--ni); color: var(--ni); }
 .chip.ni.s-ok, .chip.ni.s-alarm, .chip.ni.s-warning, .chip.ni.s-unknown, .chip.ni.s-node, .chip.ni.s-stale { color: var(--c); }
-.pin.s-stale { opacity: .6; }
-.pin.sel circle, .pin.sel rect { stroke: var(--focus); stroke-width: 3.5px; }
+.pin.sel .halo, .pin:focus-visible .halo { stroke: var(--focus); stroke-width: 3px; }
 .pin.off { display: none; }
 .pin:focus { outline: none; }
-.pin:focus-visible circle, .pin:focus-visible rect { stroke: var(--focus); stroke-width: 3.5px; }
 .plantbox.editing .pin { cursor: move; }
 .plantbox.editing { border-color: var(--accent); }
 .plant > .toolbar { margin: 0 0 8px; }
 .editbar { margin-top: 10px; }
 .tray { display: flex; flex-wrap: wrap; gap: 4px; max-height: 160px; overflow: auto; margin-top: 4px; }
 .tray .btn { padding: 3px 8px; font-size: 12.5px; }
+/* post-its on the drawing (user 2026-11-26): the font matches the page's measure (55_drawing.js wrap) */
+.postit .paper { fill: #fff2a0; stroke: rgba(0, 0, 0, .35); stroke-width: 1px; vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .35)); }
+.postit .ptext { font-size: 12px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #3b3204; }
+.postit .ptext.empty { fill: #8a7c32; font-style: italic; }
+.postit.sel .paper { stroke: var(--focus); stroke-width: 2.5px; }
+.plantbox.editing .postit { cursor: move; }
+.postedit { margin-top: 10px; }
+.postedit .toolbar { margin-top: 6px; }
 .tabs a[href="#"] { cursor: pointer; }
 @media (prefers-color-scheme: dark) {
   .plantbox { background: #15191e; }

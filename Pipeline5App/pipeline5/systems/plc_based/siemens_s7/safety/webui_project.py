@@ -7,7 +7,7 @@ project) + the project's `plant.json` (+ the plant drawing when the project has 
   file is copied as it is (`*.md` notes excepted). No build tool, no CDN: what the template holds is what the CPU
   serves.
 - **The project's data.** `plant.json` = `webui_model.build_plant` over the Database and the webui config
-  (device_kinds.csv, member_states.csv, program_members.csv, webui_params.yaml, the positions and notes files);
+  (device_kinds.csv, member_states.csv, program_members.csv, webui_params.yaml, the positions, notes and post-its files);
   the drawing (`layout.drawing`, an
   optional .svg / .png / .jpg in the config tiers) ships as `plant.<ext>` with its size measured here (SVG
   viewBox / width / height, the PNG IHDR, the JPEG SOF - stdlib only).
@@ -169,6 +169,7 @@ def project(database, out_dir: str | None = None, template_dir: str | None = Non
         positions = config.load_webui_positions(params["layout"]["positions"])
         notes = config.load_webui_notes(params["notes"]["file"])
         program_members = config.load_webui_program_members()
+        postits = config.load_webui_postits()
     except (OSError, ValueError) as error:
         findings.append(_f("webui_config_invalid", "FAIL", f"the web app config does not load: {error}",
                            "webui/"))
@@ -204,7 +205,7 @@ def project(database, out_dir: str | None = None, template_dir: str | None = Non
             "generated": header.generated_now()}
     plant, model_findings = webui_model.build_plant(
         database, kinds, member_states, params, positions=positions, notes=notes, drawing=drawing, meta=meta,
-        plc={"station": plc, "ip": _plc_ip(database, plc)}, program_members=program_members)
+        plc={"station": plc, "ip": _plc_ip(database, plc)}, program_members=program_members, postits=postits)
     findings += model_findings
     files.append((PLANT_FILE, webui_model.to_json(plant)))
     if drawing_file:

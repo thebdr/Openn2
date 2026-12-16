@@ -256,12 +256,12 @@ def test_builder_03_zone_cumulative_per_area_group():
          "name_in_db": "FDB_A", "datablocks": ["03_FDBACK"]},
     ]
     t = builders.build_03_zone_cumulative(Database(rows))
-    eq(len(t), 2, "AREA 1 has PB + FDB groups (no breakers/doors)")
+    eq(len(t), 2, "AREA 1 has E-STOP_PUSHBUTTONS + CONTACTOR_FEEDBACKS groups (no breakers/doors)")
     eq(t.rows[0]["nameOfDB"], "01_Pushbutton", "the leftmost DB from the list cell")
-    eq(t.rows[0]["02_COM.{db_element}"], "AREA 1 PB")
-    eq(t.rows[0]["NetworkComment"], "AREA 1 PB - Infeed", "element - description")
+    eq(t.rows[0]["02_COM.{db_element}"], "AREA 1 E-STOP_PUSHBUTTONS")
+    eq(t.rows[0]["NetworkComment"], "AREA 1 E-STOP_PUSHBUTTONS - Infeed", "element - description")
     eq(t.rows[0]["ITERATOR_STRINGS"], ["PB_A", "PB_B"], "exact-sized member iterator, no padding")
-    eq(t.rows[1]["02_COM.{db_element}"], "AREA 1 FDB")
+    eq(t.rows[1]["02_COM.{db_element}"], "AREA 1 CONTACTOR_FEEDBACKS")
 
 
 def test_builder_04_estop_feature_types():
@@ -291,6 +291,9 @@ def test_builder_04_estop_feature_types():
     eq(s["02_COM.{matrix_area} SAFETY_BREAKERS"], "AREA 1 SAFETY_BREAKERS")
     eq(s["SPEED_STATE_REC.SORTER_{index}_ENCODER_HEALTHY"], "SORTER_01_ENCODER_HEALTHY", "sorter-only")
     eq(s["05_EM_STATE.{matrix_area}_POWER_CUT"], "AREA 1 POWER ENABLED", "the power coil is per area")
+    eq((s["02_COM.{matrix_area} PB"], s["02_COM.{matrix_area} FDB"]),
+       ("AREA 1 E-STOP_PUSHBUTTONS", "AREA 1 CONTACTOR_FEEDBACKS"),
+       "the template's PB / FDB slots carry the 1518F's zone cumulatives (C-052)")
 
     eq(by["ESTOP_AREA 2"]["TemplateType"], "05", "doors + breakers, non-sorter -> TT05")
     eq(by["ESTOP_AREA 3"]["TemplateType"], "04", "breakers only -> TT04")
@@ -582,7 +585,7 @@ def test_project_ships_templates_with_relative_refs():
            "...the original follows byte-for-byte; an original outside Shared/ has no `source` (no host path)")
         from pipeline5 import config as p5config
         eq(creation_csv.template_source(os.path.join(p5config.SHARED, "Templates", "Tia Portal Software Blocks",
-                                                     "TEMPLATE--v1.1--04_ESTOP.xml")),
+                                                     "TEMPLATE--v1.2--04_ESTOP.xml")),
            "Shared/Templates/Tia Portal Software Blocks",
            "a shipped original: `source` = its folder under Shared/ (never the `--` file name an XML comment cannot hold)")
         eq(xml_emit.template_label("C:/x/TEMPLATE--v1.0--03_Zone Cumulative.xml"), "03_Zone Cumulative v1.0",
@@ -808,7 +811,8 @@ def test_single_row_e_joins_02_and_03():
              {"script_type": "KQ", "matrix_areas": ["AREA 1"], "areas_description": ["Infeed"],
               "name_in_db": "FDB_A", "datablocks": ["03_FDBACK"]}]
     t3 = builders.build_03_zone_cumulative(Database(rows3))
-    eq([r["02_COM.{db_element}"] for r in t3.rows], ["AREA 1 PB", "AREA 1 FDB"], "E makes the area's PB group")
+    eq([r["02_COM.{db_element}"] for r in t3.rows], ["AREA 1 E-STOP_PUSHBUTTONS", "AREA 1 CONTACTOR_FEEDBACKS"],
+       "E makes the area's E-STOP_PUSHBUTTONS group")
 
 
 def test_one_row_door_in_08_03_04():
@@ -838,7 +842,7 @@ def test_one_row_door_in_08_03_04():
              {"script_type": "KQ", "matrix_areas": ["AREA 2"], "areas_description": ["Carousel"],
               "name_in_db": "FDB_A", "datablocks": ["03_FDBACK"]}]
     eq([r["02_COM.{db_element}"] for r in builders.build_03_zone_cumulative(Database(rows3)).rows],
-       ["AREA 2 FDB", "AREA 2 DOORS"], "DI makes the area's DOORS group")
+       ["AREA 2 CONTACTOR_FEEDBACKS", "AREA 2 DOORS"], "DI makes the area's DOORS group")
     eq(builders.build_04_estop(Database(rows3)).rows[0]["TemplateType"], "03", "a doors-only area")
 
 
@@ -898,13 +902,51 @@ def test_shipped_pushbutton_members_take_e():
     ok("Emergency Push Button [ =ES-1 ]" in names and "Emergency Push Button [ =ES-2 ]" in names,
        f"both forms are 01_Pushbutton members: {names}")
     com = [m["name"] for m in g["02_COM"]["members"]]
-    ok("AREA 1 PB" in com and "AREA 2 PB" in com, f"both areas get a PB member: {com}")
+    ok("AREA 1 E-STOP_PUSHBUTTONS" in com and "AREA 2 E-STOP_PUSHBUTTONS" in com,
+       f"both areas get an E-STOP_PUSHBUTTONS member: {com}")
+
+
+def test_shipped_02_com_members_are_the_cpus():
+    """[[C-052]]: the SHIPPED 02_COM rules give FVT's areas exactly the members of the real program on the 1518F, in
+    its order (the CPU's PlcProgram.Browse, 2026-10-28) - and each zone cumulative is the very name 03 writes and
+    04_ESTOP reads (`<area> <label>` of ZONE_GROUPS)."""
+    from pipeline5.config import paths, loaders
+    from pipeline5.phases.datablocks import generator as datablocks
+    paths.use_system(SYSTEM)
+    defs = [d for d in loaders.load_db_definitions() if d["db_name"] == "02_COM"]
+    els = [e for e in loaders.load_db_elements() if e["db_name"] == "02_COM"]
+    a1, b, h, a2 = "AREA 1", "AREA 1_TRIB", "AREA 1_TRIH", "AREA 2"
+    rows = [{"uid": "e1", "script_type": "E", "combined_FLD": "=ES-1", "matrix_areas": [a1, b, h]},
+            {"uid": "e2", "script_type": "E1/2", "combined_FLD": "=ES-2", "matrix_areas": [a2]}]
+    rows += [{"uid": f"k{i}", "script_type": "KQ", "combined_FLD": f"=K{i}", "matrix_areas": [a]}
+             for i, a in enumerate((a1, b, h, a2))]
+    rows += [{"uid": "b1", "script_type": "B1/2", "combined_FLD": "=B1", "matrix_areas": [b, h]},
+             {"uid": "d1", "script_type": "DI", "combined_FLD": "=D1", "matrix_areas": [b]},
+             {"uid": "d2", "script_type": "DI1/2", "combined_FLD": "=D2", "matrix_areas": [h]}]
+    g, _inst, _f = datablocks.generate(rows, defs, els, loaders.load_db_types())
+    eq([m["name"] for m in g["02_COM"]["members"]],
+       ["AlwaysFALSE", "AlwaysTRUE", "No Operation",
+        "AREA 1 E-STOP_PUSHBUTTONS", "AREA 1_TRIB E-STOP_PUSHBUTTONS", "AREA 1_TRIH E-STOP_PUSHBUTTONS",
+        "AREA 2 E-STOP_PUSHBUTTONS",
+        "AREA 1 CONTACTOR_FEEDBACKS", "AREA 1_TRIB CONTACTOR_FEEDBACKS", "AREA 1_TRIH CONTACTOR_FEEDBACKS",
+        "AREA 2 CONTACTOR_FEEDBACKS",
+        "AREA 1_TRIB SAFETY_BREAKERS", "AREA 1_TRIH SAFETY_BREAKERS", "AREA 1_TRIB DOORS", "AREA 1_TRIH DOORS"],
+       "the 1518F's 02_COM, in its order")
+    eq([m["comment"] for m in g["02_COM"]["members"]
+        if m["name"] in ("AREA 2 E-STOP_PUSHBUTTONS", "AREA 2 CONTACTOR_FEEDBACKS")],
+       ["Zone cumulative: emergency push buttons - one per area that HAS E1/2 members",
+        "Zone cumulative: contactor feedback - one per area with KQ members"], "the comments kept")
+    zone = {r["02_COM.{db_element}"] for r in builders.build_03_zone_cumulative(Database(
+        [dict(r, name_in_db=r["uid"], datablocks=["X"]) for r in rows])).rows}
+    eq(zone, {m["name"] for m in g["02_COM"]["members"]} - {"AlwaysFALSE", "AlwaysTRUE", "No Operation"},
+       "03 writes every zone cumulative the DB declares, and no other")
 
 
 def test_shipped_em_state_members():
     """The SHIPPED 05_EM_STATE rules (user 2026-10-18): per area the emergency-stop state pair, its reset and the
     power coil `<area> POWER ENABLED` (was POWER_CUT) - the very name 04_ESTOP writes and 05 Output Feedback reads -
-    one NOT_RUNNING per sorter; every comment is just what the signal is."""
+    then its reset request `<area> AWAITING RESET` (C-054, user 2026-10-29: after POWER ENABLED), one NOT_RUNNING
+    per sorter; every comment is just what the signal is."""
     from pipeline5.config import paths, loaders
     from pipeline5.phases.datablocks import generator as datablocks
     paths.use_system(SYSTEM)
@@ -918,8 +960,52 @@ def test_shipped_em_state_members():
         ("AREA 1 Q_Delayed", "the area's emergency-stop state (delayed)"),
         ("AREA 1 RESET", "the area's emergency-stop reset (acknowledge)"),
         ("AREA 1 POWER ENABLED", "cumulative of all the causes that contribute to the area's safety cut"),
+        ("AREA 1 AWAITING RESET", "the area waits for its emergency-stop reset (its ESTOP1's ACK_REQ)"),
         ("SORTER_01_NOT_RUNNING", "the sorter is stopped (standstill from its speed control)")], "names + comments")
+    eq([m["datatype"] for m in g["05_EM_STATE"]["members"]], ["Bool"] * 6, "every one a Bool")
     eq(builders._power_enabled("AREA 1"), "AREA 1 POWER ENABLED", "the name 04 writes and 05 reads is the member")
+    eq(builders._awaiting_reset("AREA 1"), "AREA 1 AWAITING RESET", "the name 04 writes is the member")
+
+
+def test_builder_04_estop_awaiting_reset():
+    """C-054 (user 2026-10-29): the area's RESET is a command pulse; what the area waits for is its ESTOP1's ACK_REQ.
+    Every 04_ESTOP row, whatever its network type, writes `<area> AWAITING RESET` - and the SHIPPED v1.2 template
+    (v1.1 retired) wires each of its six networks' ESTOP1 ACK_REQ output to that slot, the pin v1.1 left open, and
+    nothing else to it; the slot follows POWER_CUT in the CreationInfo key inventory."""
+    import glob
+    import xml.etree.ElementTree as ET
+    from pipeline5.phases.coverage import signal_paths as sp
+    from pipeline5.systems.plc_based.siemens_s7 import template_scanner
+    rows = [{"script_type": "DI1/2", "matrix_areas": ["AREA 1"], "IsSorterArea": "yes", "name_in_db": "DOOR1"},
+            {"script_type": "B1/2", "matrix_areas": ["AREA 1"], "IsSorterArea": "yes", "name_in_db": "BRK1"},
+            {"script_type": "DI1/2", "matrix_areas": ["AREA 2"], "name_in_db": "DOOR2"},
+            {"script_type": "B1/2", "matrix_areas": ["AREA 3"], "name_in_db": "BRK3"},
+            {"script_type": "E1/2", "matrix_areas": ["AREA 4"], "name_in_db": "PB4"}]
+    t = builders.build_04_estop(Database(rows))
+    eq([(r["TemplateType"], r["05_EM_STATE.{matrix_area}_AWAITING_RESET"]) for r in t.rows],
+       [("06", "AREA 1 AWAITING RESET"), ("03", "AREA 2 AWAITING RESET"), ("04", "AREA 3 AWAITING RESET"),
+        ("02", "AREA 4 AWAITING RESET")], "one per area, every network type")
+    from pipeline5 import config
+    path = glob.glob(os.path.join(config.BLOCK_TEMPLATES_DIR, "TEMPLATE--v*--04_ESTOP.xml"))
+    eq([os.path.basename(p) for p in path], ["TEMPLATE--v1.2--04_ESTOP.xml"], "only the v1.2 template ships")
+    slot = ("05_EM_STATE", "!!05_EM_STATE.{matrix_area}_AWAITING_RESET$$")
+    local = lambda e: e.tag.rsplit("}", 1)[-1]
+    networks = [cu for cu in ET.parse(path[0]).getroot().iter() if local(cu) == "SW.Blocks.CompileUnit"]
+    eq(len(networks), 6, "network types 01..06")
+    for n, cu in enumerate(networks, start=1):
+        access = {a.get("UId"): tuple(c.get("Name") for c in a.iter() if local(c) == "Component")
+                  for a in cu.iter() if local(a) == "Access"}
+        pins = {}
+        for w in (w for w in cu.iter() if local(w) == "Wire"):
+            name = next((c.get("Name") for c in w if local(c) == "NameCon"), None)
+            ident = next((c.get("UId") for c in w if local(c) == "IdentCon"), None)
+            pins.setdefault(access.get(ident), []).append(name)
+        eq(pins.get(slot), ["ACK_REQ"], f"type {n:02d}: ACK_REQ -> AWAITING RESET, nothing else on the slot")
+        eq([d for c, d, _ch in sp.template_variants(path[0])[n - 1] if c == slot], ["write"],
+           f"type {n:02d}: the slot is written (what the signal-paths report and the C-053 check read)")
+    keys = template_scanner.template_keys()["04_ESTOP"]
+    eq(keys[keys.index("05_EM_STATE.{matrix_area}_POWER_CUT") + 1], "05_EM_STATE.{matrix_area}_AWAITING_RESET",
+       "the new key right after the power coil")
 
 
 # =================================================================================================== #
@@ -1005,8 +1091,8 @@ def test_builder_03_titles_from_the_areas_table():
     rows = [{"script_type": "E", "matrix_areas": ["AREA 1", "AREA 1_TRIB"], "areas_description": ["x", "AREA 2 (CAROUSEL)"],
              "name_in_db": "PB1", "datablocks": ["01_Pushbutton"]}]
     t = builders.build_03_zone_cumulative(Database(rows, areas=_fvt_areas()))
-    eq([r["NetworkComment"] for r in t.rows], ["AREA 1 PB - AREA 1 (TRIB+TRIH+TRIC)",
-                                               "AREA 1_TRIB PB - AREA 1 (TRIB+TRIH+TRIC)"], "the staged descriptions")
+    eq([r["NetworkComment"] for r in t.rows], ["AREA 1 E-STOP_PUSHBUTTONS - AREA 1 (TRIB+TRIH+TRIC)",
+       "AREA 1_TRIB E-STOP_PUSHBUTTONS - AREA 1 (TRIB+TRIH+TRIC)"], "the staged descriptions")
     eq(builders._area_descriptions(Database(rows)), {"AREA 1": "x", "AREA 1_TRIB": "AREA 2 (CAROUSEL)"},
        "no staged table: the rows' list, by position, as before")
 
@@ -1070,7 +1156,9 @@ if __name__ == "__main__":
         ("shipped_v12_template_lamp_slots", test_shipped_v12_template_lamp_slots),
         ("single_row_e_joins_02_and_03", test_single_row_e_joins_02_and_03),
         ("shipped_pushbutton_members_take_e", test_shipped_pushbutton_members_take_e),
+        ("shipped_02_com_members_are_the_cpus", test_shipped_02_com_members_are_the_cpus),
         ("shipped_em_state_members", test_shipped_em_state_members),
+        ("builder_04_estop_awaiting_reset", test_builder_04_estop_awaiting_reset),
         ("area_descriptions_reads_list_cells", test_area_descriptions_reads_list_cells),
         ("builder_03_zone_cumulative_per_area_group", test_builder_03_zone_cumulative_per_area_group),
         ("builder_04_estop_feature_types", test_builder_04_estop_feature_types),

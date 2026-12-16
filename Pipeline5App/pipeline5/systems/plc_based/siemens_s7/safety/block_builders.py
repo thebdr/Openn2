@@ -165,12 +165,15 @@ def build_02_em_push_button(db: Database) -> Table:
 
 
 # Zone-cumulative groups (03): per AREA, AND the group's DB members -> a 02_COM."AREA n <LABEL>" coil.
-# Each group is ONE signal type -> ONE DB, so nameOfDB is scalar and the iterator is sized exactly.
+# Each group is ONE signal type -> ONE DB, so nameOfDB is scalar and the iterator is sized exactly. The labels are
+# the real FVT program's on the 1518F (read back 2026-10-28, [[C-052]]: `PB` / `FDB` until then).
+E_STOP_PUSHBUTTONS = "E-STOP_PUSHBUTTONS"
+CONTACTOR_FEEDBACKS = "CONTACTOR_FEEDBACKS"
 ZONE_GROUPS = [
-    ("PB",              ("E1/2", "E")),  # always (every area has push buttons; E = the single-row form)
-    ("FDB",             ("KQ",)),       # always (every area has contactor feedback)
-    ("SAFETY_BREAKERS", ("B1/2",)),     # only when the area has a breaker
-    ("DOORS",           ("DI1/2", "DI")),  # only when the area has a door safety input (DI = the one-row door)
+    (E_STOP_PUSHBUTTONS,  ("E1/2", "E")),  # always (every area has push buttons; E = the single-row form)
+    (CONTACTOR_FEEDBACKS, ("KQ",)),       # always (every area has contactor feedback)
+    ("SAFETY_BREAKERS",   ("B1/2",)),     # only when the area has a breaker
+    ("DOORS",             ("DI1/2", "DI")),  # only when the area has a door safety input (DI = the one-row door)
 ]
 
 
@@ -267,6 +270,13 @@ def _power_enabled(area) -> str:
     return f"{area} POWER ENABLED"
 
 
+def _awaiting_reset(area) -> str:
+    """The area's 05_EM_STATE reset request ([[C-054]]): its ESTOP1's ACK_REQ, written by 04_ESTOP (template v1.2) -
+    TRUE while the causes are healthy again and Q waits for the RESET acknowledge, the state the CPU web page shows
+    (the RESET member itself is a command pulse - user 2026-10-29)."""
+    return f"{area} AWAITING RESET"
+
+
 @builds("03_Diagnostic Nodes", emit="scl")
 def build_03_diagnostic_nodes(db: Database) -> Table:
     """One SCL assignment per PROFINET node - the PROFINET_NODES member mirror (user spec 2026-07-07):
@@ -299,9 +309,11 @@ def build_04_estop(db: Database) -> Table:
     breakers + encoder; the template keeps this network's T#10s FB delay, vs T#150ms on the others);
     else doors+breakers -> TT05, breakers-only -> TT04, doors-only -> TT03, bare -> TT02 (Emergency
     STOP, reset required). TT01 ('Safety STOP', reset-not-required / ACK_NEC=FALSE) is reserved for the
-    future. Per area: the 02_COM PB/FDB cumulatives (always) + DOORS/SAFETY_BREAKERS (only when the
-    area has them), the 05_EM_STATE Q/Q_DELAYED/RESET state members + the per-area POWER ENABLED coil, and
-    the sorter's encoder-healthy SPEED_STATE_REC member (TT06 only) - of its own sorter, `_sorter_nn` ([[C-040]]).
+    future. Per area: the 02_COM E-STOP_PUSHBUTTONS/CONTACTOR_FEEDBACKS cumulatives (always - in the template's
+    PB/FDB slots) + DOORS/SAFETY_BREAKERS (only when the area has them), the 05_EM_STATE Q/Q_DELAYED/RESET state
+    members + the per-area POWER ENABLED coil, the AWAITING RESET member every network's ESTOP1 ACK_REQ writes
+    (v1.2, [[C-054]]), and the sorter's encoder-healthy SPEED_STATE_REC member (TT06 only) - of its own sorter,
+    `_sorter_nn` ([[C-040]]).
     TT06 references the area's DOORS and SAFETY_BREAKERS: a sorter area missing either gets NO row and a blocking
     `blk_estop_sorter_incomplete` FAIL naming it - an empty symbol slot would make the block generation refuse
     the whole block (FVT 2026-10-18: AREA 1, doorless, flagged sorter)."""
@@ -338,12 +350,13 @@ def build_04_estop(db: Database) -> Table:
             template_type=tt,
             **{"instanceOf-F_ESTOP1": f"ESTOP_{area}"},
             NetworkComment=f"{area} ESTOP",
-            **{"02_COM.{matrix_area} PB": f"{area} PB"},          # raw-area: matches the 03 02_COM members
-            **{"02_COM.{matrix_area} FDB": f"{area} FDB"},
+            **{"02_COM.{matrix_area} PB": f"{area} {E_STOP_PUSHBUTTONS}"},    # raw-area: matches the 03 02_COM
+            **{"02_COM.{matrix_area} FDB": f"{area} {CONTACTOR_FEEDBACKS}"},  # members; the template's slot names
             **{"05_EM_STATE.{matrix_area}_Q": f"{area} Q"},       # UNPADDED area, consistent with 02_COM + 05
             **{"05_EM_STATE.{matrix_area}_Q_DELAYED": f"{area} Q_Delayed"},
             **{"05_EM_STATE.{matrix_areas.1}_RESET": f"{area} RESET"},
             **{"05_EM_STATE.{matrix_area}_POWER_CUT": _power_enabled(area)},   # the template's slot name
+            **{"05_EM_STATE.{matrix_area}_AWAITING_RESET": _awaiting_reset(area)},   # ESTOP1 ACK_REQ (v1.2)
             **{"02_COM.{matrix_area} DOORS": f"{area} DOORS" if has_doors else ""},
             **{"02_COM.{matrix_area} SAFETY_BREAKERS": f"{area} SAFETY_BREAKERS" if has_breakers else ""},
             **{"SPEED_STATE_REC.SORTER_{index}_ENCODER_HEALTHY": encoder},
@@ -476,8 +489,9 @@ def build_06_feedback_error(db: Database) -> Table:
 def build_07_speed_control(db: Database) -> Table:
     """One 01_Speed_Control_SLS FB instance per safety-encoder pair (N1/2 + N2/2 grouped by numeric index =
     the sorter number nn). The 04_SPEED outputs are the sensors' healthy members + the encoder's own: the N1/2
-    row's second 04_SPEED member (`Safety Encoder <n> Healthy [ <FLD> ]`, the one the diagnosis rule and the sorter
-    interface bind - `Safety Encoder Failure [ <FLD> ]` until 2026-10-28, a member no DB declared: [[C-053]], user);
+    row's second 04_SPEED member (`Safety Encoder <n> Healthy [ <F><L> ]`, the one the diagnosis rule and the sorter
+    interface bind - `Safety Encoder Failure [ <FLD> ]` until 2026-10-28, a member no DB declared: [[C-053]], user;
+    named by the encoder's functional unit + location, not sensor 1's FLD, since 2026-11-26: [[C-055]], user);
     SPEED_ZERO -> SPEED_STATE_REC.SORTER_{nn}_STOPPED."""
     enc1_by_idx, enc2_by_idx, order = {}, {}, []
     for r in db.rows:
@@ -610,4 +624,82 @@ def build_08_gate_manager(db: Database) -> Table:
             **{"choice:IsSorterDoor": "AlwaysTRUE" if (door and door.get("IsSorterArea") == "yes") else "AlwaysFALSE"},
             **{"choice:DoorResetNecessary": "AlwaysTRUE" if dr else "AlwaysFALSE"},
         )
+    return t
+
+
+# --------------------------------------------------------------------------------------------------- #
+# 09_Schmersal Acknowledge - the Schmersal SFB-PN fault acknowledgement (user 2026-12-15)              #
+# --------------------------------------------------------------------------------------------------- #
+def schmersal_ack_params() -> dict:
+    """The 09 knobs from generation_params.yaml `schmersal_ack` - STRICT like diag_params: a missing key is a
+    located error, never an in-code default (the config-completeness rule)."""
+    from pipeline5 import config
+    section = (config.load_generation_params() or {}).get("schmersal_ack") or {}
+    try:
+        ack = [str(x).strip() for x in section["ack_global"]]
+        out = {"ack_db": ack[0], "ack_member": ack[1], "pulse_time": str(section["pulse_time"]).strip(),
+               "instance": str(section["instance"]).strip()}
+    except KeyError as missing:
+        raise RuntimeError(f"generation_params.yaml: schmersal_ack.{missing.args[0]} is missing") from None
+    except (IndexError, TypeError):
+        raise RuntimeError("generation_params.yaml: schmersal_ack.ack_global must be [<DB>, <member>]") from None
+    return out
+
+
+@builds("09_Schmersal Acknowledge", emit="schmersal_ack_xml")   # a ready F-FC XML, sized to the boxes
+def build_09_schmersal_acknowledge(db: Database) -> Table:
+    """ONE shared TP for every Schmersal SFB-PN box (user 2026-12-15): the operator's global acknowledge
+    (`schmersal_ack.ack_global` - FVT's "ACK_GL" %DB234, called in Main_Safety_RTG1) drives the TP
+    `schmersal_ack.instance` of `pulse_time` (500 ms - the manual's acknowledgement pulse) on its own ("there is no
+    need to check all ack requests to trigger the TP"); then, per box, the TP's Q AND that box's fault-acknowledgement
+    REQUEST (SFR, Functional data I n+1.7) -> its acknowledge output (SFA, Functional data Q n+0.0) - a box is
+    pulsed only when it asks. One @ row per box (the emitter draws the TP network once, from the first row's
+    cells). The TP's single instance is an F_TP system instance TIA creates itself (Call options) - no XML, no
+    InstanceDBs.csv row. The SFR / SFA pair is the one row a project's reaction `schmersal_sfb_ack` spawned from
+    the box's head (paired by `source_uid`). A request without its pulse output (or the reverse) cannot be wired:
+    a WARN names it and the box is left out."""
+    t = Table("09_Schmersal Acknowledge")
+    reqs, acks = db.by_type("SFR"), db.by_type("SFA")
+    if not reqs and not acks:
+        return t
+    try:
+        p = schmersal_ack_params()
+    except RuntimeError as e:                                # a project copy of the file predating the section
+        t.findings.append(Finding(
+            phase=800, type="blk_schmersal_ack_config", severity="FAIL", location="09_Schmersal Acknowledge",
+            detail=f"{e} - the {len(reqs)} Schmersal box(es) cannot be acknowledged; copy the `schmersal_ack` "
+                   "section of the shipped generation_params.yaml into the project's own copy"))
+        return t
+    ack_by_src = {}
+    for a in acks:
+        ack_by_src.setdefault(str(a.get("source_uid") or ""), a)
+    used = set()
+    for r in reqs:
+        src = str(r.get("source_uid") or "")
+        a = ack_by_src.get(src)
+        name, ack_name = r.get("name_in_tagtable"), (a or {}).get("name_in_tagtable")
+        if not a or not name or not ack_name:
+            t.findings.append(Finding(
+                phase=800, type="blk_schmersal_ack_unpaired", severity="WARN",
+                location=f"09_Schmersal Acknowledge / {r.get('profinet_ref') or name or src}",
+                detail=f"the acknowledgement request {name or r.get('bit')!r} has no tagged acknowledge pulse output "
+                       "(SFA) of the same box - its network is not built (the box is never acknowledged by the PLC)"))
+            continue
+        used.add(src)
+        t.add(
+            template_type="01",
+            **{"tagName:AckRequest": name},
+            **{"tagName:AckPulse": ack_name},
+            AckGlobalDB=p["ack_db"], AckGlobalMember=p["ack_member"], PulseTime=p["pulse_time"],
+            TimerInstance=p["instance"],
+            NetworkComment=f"SCHMERSAL ACKNOWLEDGE {r.get('profinet_ref') or r.get('iol_FLD') or ''}".strip(),
+        )
+    for a in acks:
+        src = str(a.get("source_uid") or "")
+        if src not in used and src not in {str(r.get("source_uid") or "") for r in reqs}:
+            t.findings.append(Finding(
+                phase=800, type="blk_schmersal_ack_unpaired", severity="WARN",
+                location=f"09_Schmersal Acknowledge / {a.get('profinet_ref') or a.get('name_in_tagtable') or src}",
+                detail=f"the acknowledge pulse output {a.get('name_in_tagtable') or a.get('bit')!r} has no "
+                       "acknowledgement request (SFR) of the same box - nothing drives it"))
     return t

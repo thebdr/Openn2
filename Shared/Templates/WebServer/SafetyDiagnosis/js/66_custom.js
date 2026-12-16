@@ -39,10 +39,13 @@
     var node = SD.el("div", { cls: "cd" }), body = SD.el("div"), info = SD.el("p", { cls: "note" });
     var refresh = SD.el("button", { cls: "btn", type: "button" }, [SD.icon("refresh"), "Refresh structure"]);
     var cells = [], tree = null, alive = true, pages = {}, slices = {}, opened = {};
-    SD.add(node, [SD.el("div", { cls: "head" }, [SD.el("h2", { text: "Custom data - " + cfg.db }), refresh]), body, info]);
+    var exports = SD.exportButtons(ctx, "custom data", function () {      // the cells on screen, as shown (user 2026-11-19)
+      return { head: ["Variable", "Value", "Type"], rows: cells.map(function (c) { return [c.var, c.td.textContent, c.type]; }) };
+    });
+    SD.add(node, [SD.el("div", { cls: "head" }, [SD.el("h2", { text: "Custom data - " + cfg.db }), refresh].concat(exports)), body, info]);
     if (!cfg.enabled) {
       body.appendChild(SD.el("div", { cls: "empty", text: "Custom data is off for this plant (webui_params.yaml custom_data.enabled)." }));
-      refresh.hidden = true;
+      refresh.hidden = exports[0].hidden = exports[1].hidden = true;
       return { node: node };
     }
 

@@ -15,10 +15,12 @@
       return { node: SD.el("div", null, [SD.el("div", { cls: "dhead" }, [SD.el("div", { cls: "t" }, SD.el("h2", { text: id })), close]),
         SD.el("div", { cls: "dbody" }, SD.el("p", { cls: "muted", text: "This plant model has no device " + id + "." }))]) };
     }
-    var kind = model.kind[e.kind] || { label: e.kind, icon: "device" }, state = SD.chip("stale"), body = SD.el("div", { cls: "dbody" });
+    // its state as the map draws it (user 2026-12-16): the look's icon and words - the Members table below reads the
+    // `state` members that make the interior
+    var kind = model.kind[e.kind] || { label: e.kind, icon: "device" }, state = SD.lookBadge(kind), body = SD.el("div", { cls: "dbody" });
     var node = SD.el("div", null, [SD.el("div", { cls: "dhead" }, [SD.icon(kind.icon), SD.el("div", { cls: "t" }, [
       SD.el("div", { cls: "muted", text: kind.label }), SD.el("h2", { cls: "mono", text: e.fld || e.name }),
-      SD.el("div", { text: e.description || "" }), state]), close]), body]);
+      SD.el("div", { text: e.description || "" }), state.node]), close]), body]);
     var facts = SD.el("dl", { cls: "kv" });
     function fact(label, value) { if (value) { SD.add(facts, [SD.el("dt", { text: label }), SD.el("dd", null, value)]); } }
     if (e.kind === "pn_node") { fact("PROFINET name", e.name); fact("IP", e.ip); }
@@ -110,10 +112,7 @@
     }
 
     return { node: node, leave: function () { ctx.poller.unwatch("detail"); if (cpuDiag) { cpuDiag.leave(); } }, update: function (ev) {
-      var s = ev.entity[e.id];
-      state.textContent = SD.STATE_TEXT[s] + (ev.ni[e.id] ? " - " + (ev.field[e.id] ? "field I/O, " : "") + SD.NI[ev.ni[e.id]] : "");
-      SD.setState(state, s);
-      state.classList.toggle("ni", !!ev.ni[e.id]);
+      state.set(ev, e.id);
       channels.forEach(function (c) {
         var cab = ev.cabinet[c.d.cabinet], ch = cab && cab.channels[(c.d.warning ? "w" : "a") + c.d.bit];
         var st = ch ? ch.state : "unknown";

@@ -573,6 +573,10 @@ namespace Openn._03_ApiManager
             }
 
             CollectBlocks(plcSoftware.BlockGroup, "", blocks);
+            //System blocks (IEC timer / library single instances such as ACK_GL or a TP's DB live there, not in
+            //the user groups): listed under "System blocks/..." so they can be found and exported too
+            foreach (PlcSystemBlockGroup sys in plcSoftware.BlockGroup.SystemBlockGroups)
+                CollectSystemBlocks(sys, "System blocks/" + sys.Name, blocks);
             CollectTypes(plcSoftware.TypeGroup.Types, plcSoftware.TypeGroup.Groups, "", blocks);
             blocks.Sort((a, b) => string.Compare(a.DisplayText, b.DisplayText, StringComparison.OrdinalIgnoreCase));
 
@@ -588,6 +592,15 @@ namespace Openn._03_ApiManager
 
             foreach (PlcBlockUserGroup subGroup in group.Groups)
                 CollectBlocks(subGroup, groupPath.Length == 0 ? subGroup.Name : groupPath + "/" + subGroup.Name, blocks);
+        }
+
+        /// <summary>Depth-first walk of a System blocks group (PlcSystemBlockGroup), like CollectBlocks.</summary>
+        private void CollectSystemBlocks(PlcSystemBlockGroup group, string groupPath, List<PlcBlockInfo> blocks)
+        {
+            foreach (PlcBlock block in group.Blocks)
+                blocks.Add(new PlcBlockInfo(block.Name, block.GetType().Name, groupPath, block.ProgrammingLanguage.ToString()));
+            foreach (PlcSystemBlockGroup subGroup in group.Groups)
+                CollectSystemBlocks(subGroup, groupPath + "/" + subGroup.Name, blocks);
         }
 
         /// <summary>Depth-first walk of the type tree, accumulating UDTs (so they can be exported as .udt/.xml).</summary>
@@ -609,6 +622,25 @@ namespace Openn._03_ApiManager
             foreach (PlcBlockUserGroup subGroup in group.Groups)
             {
                 block = FindBlock(subGroup, blockName);
+                if (block != null) return block;
+            }
+            //the root group also searches System blocks (IEC timer / library single instances)
+            if (group is PlcBlockSystemGroup root)
+                foreach (PlcSystemBlockGroup sys in root.SystemBlockGroups)
+                {
+                    block = FindSystemBlock(sys, blockName);
+                    if (block != null) return block;
+                }
+            return null;
+        }
+
+        private static PlcBlock FindSystemBlock(PlcSystemBlockGroup group, string blockName)
+        {
+            PlcBlock block = group.Blocks.Find(blockName);
+            if (block != null) return block;
+            foreach (PlcSystemBlockGroup subGroup in group.Groups)
+            {
+                block = FindSystemBlock(subGroup, blockName);
                 if (block != null) return block;
             }
             return null;
