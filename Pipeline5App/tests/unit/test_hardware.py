@@ -692,11 +692,14 @@ def test_transfer_areas_are_named_by_direction():
                  if m["model_id"].startswith("TransferArea")], findings)
     lone = ("FVTGENERIC-05", "14000", None)
     eq(areas("X1", lone), ([("X2toX1", "TransferArea-IN", 14000, ""), ("X1toX2", "TransferArea-OUT", "", 14000)], []))
-    eq(areas("X2", lone), ([("X1toX2", "TransferArea-IN", 14000, ""), ("X2toX1", "TransferArea-OUT", "", 14000)], []),
-       "the PLC on X2: what it reads comes X1 -> X2")
-    eq(areas("x2-P1 R", lone)[0][0][0], "X1toX2", "any case, a port suffix")
-    eq(areas("X1-P1 R", lone)[0][0][0], "X2toX1", "the fixture's spelling")
-    eq(areas("-X2", lone)[0][0][0], "X1toX2", "a designation prefix - OP5 reads the token anywhere")
+    eq(areas("X2", lone), ([("X2toX1", "TransferArea-OUT", "", 14000), ("X1toX2", "TransferArea-IN", 14000, "")], []),
+       "the PLC on X2: what it reads comes X1 -> X2 - and the areas keep their X1 positions (user 2026-12-15)")
+
+    def in_area(connector):
+        return next(name for name, model, _i, _q in areas(connector, lone)[0] if model == "TransferArea-IN")
+    eq(in_area("x2-P1 R"), "X1toX2", "any case, a port suffix")
+    eq(in_area("X1-P1 R"), "X2toX1", "the fixture's spelling")
+    eq(in_area("-X2"), "X1toX2", "a designation prefix - OP5 reads the token anywhere")
     for connector in ("", "X3", "P1", "X12", "BOX1"):
         found, findings = areas(connector, lone)
         eq((found, [(f.type, f.severity, f.location) for f in findings]),
@@ -705,6 +708,25 @@ def test_transfer_areas_are_named_by_direction():
         ok(not gate.has_blocking(findings) and f"Connector {connector!r} names neither X1 nor X2" in findings[0].detail
            and "named for X1" in findings[0].detail, findings[0].detail)
     eq(areas("", ("", "10000", {"index": "SORTER-01"}))[1], [], "no interface on the coupler: its Connector is not read")
+
+
+def test_transfer_area_positions_do_not_mirror_with_the_side():
+    """User 2026-12-15: "the X2toX1 & X1toX2 were mirrored (slot-wise) between X1 and X2 coupler sides. The modules
+    maintain the same position, only the io address assignment changes based on which side is connected to the plc"
+    - per interface X2toX1 then X1toX2 on both sides; on X1 that pair is IN / OUT, on X2 OUT / IN."""
+    def slots(connector):
+        _s, modules, findings = hardware.extract(
+            _coupler_rows(("SORTER-01", "10000", None), ("SORTER-02", "20000", None), head={"connector": connector}),
+            _ta_dtd())
+        eq(findings, [], connector)
+        return [(m["slot"], m["module_name"], m["model_id"], m["i_addr"], m["q_addr"]) for m in modules
+                if m["model_id"].startswith("TransferArea")]
+    x1, x2 = slots("X1"), slots("X2")
+    eq([(s, n) for s, n, *_ in x1], [(s, n) for s, n, *_ in x2], "the same name on the same slot on both sides")
+    eq(x1, [(1, "X2toX1_SORTER-01", "TransferArea-IN", 10000, ""), (2, "X1toX2_SORTER-01", "TransferArea-OUT", "", 10000),
+            (3, "X2toX1_SORTER-02", "TransferArea-IN", 20000, ""), (4, "X1toX2_SORTER-02", "TransferArea-OUT", "", 20000)])
+    eq(x2, [(1, "X2toX1_SORTER-01", "TransferArea-OUT", "", 10000), (2, "X1toX2_SORTER-01", "TransferArea-IN", 10000, ""),
+            (3, "X2toX1_SORTER-02", "TransferArea-OUT", "", 20000), (4, "X1toX2_SORTER-02", "TransferArea-IN", 20000, "")])
 
 
 def test_shipped_transfer_area_defaults():
@@ -754,4 +776,6 @@ if __name__ == "__main__":
         ("shipped_transfer_area_defaults", test_shipped_transfer_area_defaults),
         ("device_types_source_is_never_a_host_path", test_device_types_source_is_never_a_host_path),
         ("transfer_areas_are_named_by_direction", test_transfer_areas_are_named_by_direction),
+        ("transfer_area_positions_do_not_mirror_with_the_side",
+         test_transfer_area_positions_do_not_mirror_with_the_side),
     ]))
