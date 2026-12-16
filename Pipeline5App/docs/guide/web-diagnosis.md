@@ -52,6 +52,10 @@ and is not a safety function.
 
 - Green OK, amber Warning, red Alarm. A dashed grey chip is **Unknown**; "Unknown - node failed" means
   the device's PROFINET node is down, so its own state cannot be known.
+- A device's own state is drawn as on the map, wherever it is shown: the Devices list's State column and the detail
+  panel's header carry the map's icon (interior + ring) and its words, e.g. "NOK, node error" or "OK (field
+  input), node not installed". The list's state choice picks by that look (Not OK, NOK, Alarm, Warning, Node
+  error, Not installed, Unknown, OK), and the list reads its kind's state members while it is open.
 - The polarity of the diagnosis bits (`diag.alarm_bit` / `diag.warning_bit` in `webui_params.yaml`) and of
   each member (`healthy` in `member_states.csv`) is config. The shipped values were confirmed live on the FVT
   1518F; a blank one shows Unknown, the raw value still shown.

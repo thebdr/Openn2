@@ -89,6 +89,24 @@ var SD = window.SD = window.SD || {};
     svg.appendChild(use);
     return svg;
   };
+  // a device's state as the map shows it (user 2026-12-16: "the states in the list view should match the map
+  // colors"): the kind's icon in the look's interior and ring, then SD.lookLabel - the Devices list, the detail panel
+  SD.lookBadge = function (kind) {
+    var text = SD.el("span", { text: SD.FILL_TEXT.stale });
+    var node = SD.el("span", { cls: "lkbadge lk f-stale" }, [SD.lookIcon((kind || {}).icon, (kind || {}).shape), text]);
+    return { node: node, text: text, set: function (ev, id) {
+      node.className = "lkbadge " + SD.lookClass(ev.look[id]);
+      text.textContent = SD.lookLabel(ev, id);
+    } };
+  };
+  // the look filter of a state choice: all, not OK (SD.lookClean false), an interior or a ring
+  SD.LOOK_CHOICES = [["all", "All states"], ["bad", "Not OK"], ["nok", "NOK"], ["alarm", "Alarm"], ["warning", "Warning"],
+    ["node", "Node error"], ["ni", "Not installed"], ["unknown", "Unknown"], ["ok", "OK"]];
+  SD.lookPicked = function (want, look) {
+    return want === "all" || (want === "bad" ? !SD.lookClean(look) : want === "ok" ? SD.lookClean(look)
+      : want === "nok" ? look.fill === "nok" : want === "unknown" ? look.fill === "unknown" || look.fill === "stale"
+        : want === "ni" ? look.ring === "ni" || look.ring === "niown" : look.ring === want);
+  };
   SD.worse = function (a, b) { return SD.STATES.indexOf(b) > SD.STATES.indexOf(a) ? b : a; };
   SD.chip = function (state, text, title) {
     return SD.el("span", { cls: "chip s-" + state, text: text || SD.STATE_TEXT[state] || state, title: title });

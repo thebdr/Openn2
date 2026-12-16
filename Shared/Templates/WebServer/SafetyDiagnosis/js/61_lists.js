@@ -1,5 +1,7 @@
 // Lists: one table per device kind (#/list/<kind>), filtered by a regular expression and a state choice, and
-// exported as filtered with the live states (user 2026-11-19).
+// exported as filtered with the live states (user 2026-11-19). The State column is the map's icon and words
+// (ev.look - user 2026-12-16: "the states in the list view should match the map colors"), so the list reads the
+// kind's `state` members while it is open, like the overview.
 (function (SD) {
   "use strict";
   SD.view("list", { label: "Devices", icon: "list", order: 20, nav: true, render: function (ctx, route) {
@@ -11,8 +13,13 @@
         [SD.icon(k.icon), SD.el("span", { text: k.plural + " (" + (model.byKind[k.kind] || []).length + ")" })]));
     });
     var filter = SD.regexFilter(ctx, "list", "a device's state, FLD, name, IP, description, areas, diagnosis and node");
-    var pick = SD.el("select", { "aria-label": "State" }, [["all", "All states"], ["bad", "Not OK"], ["alarm", "Alarm"],
-      ["warning", "Warning"], ["unknown", "Unknown"], ["ok", "OK"]].map(function (o) { return SD.el("option", { value: o[0], text: o[1] }); }));
+    var pick = SD.el("select", { "aria-label": "State" }, SD.LOOK_CHOICES.map(function (o) {
+      return SD.el("option", { value: o[0], text: o[1] }); }));
+    var stateVars = [];                // the icons' interiors: the kind's state members, read while the list is open
+    entities.forEach(function (e) {
+      (e.members || []).forEach(function (m) { if (m.role === "state") { stateVars.push(m.var); } });
+    });
+    ctx.poller.watch("list", stateVars, ctx.plant.polling.interval_ms);
     var count = SD.el("span", { cls: "muted" });
     var head = isNode ? ["State", "Layout", "PROFINET name", "IP", "FLD", "Description", "Diagnosis", "Devices"]
       : ["State", "Layout", "FLD", "Description", "Areas", "Diagnosis", "PROFINET node"];
@@ -29,14 +36,14 @@
       }).join(", ");
     }
     entities.forEach(function (e) {
-      var chip = SD.chip("stale");
+      var chip = SD.lookBadge(kind);
       var locate = SD.el("button", { cls: "iconbtn", type: "button", title: "Show on layout",
         "aria-label": "Show " + e.fld + " on the layout", on: {
           click: function (ev) { ev.stopPropagation(); location.hash = SD.layoutHref(ctx, e); },
           keydown: function (ev) { ev.stopPropagation(); } } }, SD.icon("locate"));
       var values = isNode
-        ? [chip, locate, e.name, e.ip, e.fld, e.description, diagText(e), String((model.onNode[e.id] || []).length)]
-        : [chip, locate, e.fld, e.description, (e.areas || []).join(", "), diagText(e), (e.nodes || []).map(function (n) {
+        ? [chip.node, locate, e.name, e.ip, e.fld, e.description, diagText(e), String((model.onNode[e.id] || []).length)]
+        : [chip.node, locate, e.fld, e.description, (e.areas || []).join(", "), diagText(e), (e.nodes || []).map(function (n) {
           return model.byId[n] ? model.byId[n].name : n; }).join(", ")];
       var tr = SD.el("tr", { cls: "click", tabindex: "0", on: {
         click: function () { SD.open(e.id); },
@@ -49,7 +56,7 @@
       tbody.appendChild(tr);
     });
     var exports = SD.exportButtons(ctx, kind.plural, function () {
-      return { head: ["State"].concat(head.slice(2)), rows: shown.map(function (e) { return [cells[e.id].textContent].concat(texts[e.id]); }) };
+      return { head: ["State"].concat(head.slice(2)), rows: shown.map(function (e) { return [cells[e.id].text.textContent].concat(texts[e.id]); }) };
     });
     SD.add(node, [SD.el("div", { cls: "head" }, [SD.el("h2", { text: kind.plural }), count]), tabs,
       SD.el("div", { cls: "toolbar" }, [filter.node, pick].concat(exports)), SD.el("div", { cls: "scroll" }, table)]);
@@ -58,12 +65,9 @@
       var want = pick.value;
       shown = [];
       entities.forEach(function (e) {
-        var state = ev.entity[e.id], chip = cells[e.id];
-        chip.textContent = SD.STATE_TEXT[state] + (ev.ni[e.id] ? " - not installed" : "");
-        SD.setState(chip, state);
-        chip.classList.toggle("ni", !!ev.ni[e.id]);
-        var visible = filter.test([chip.textContent].concat(texts[e.id])) && (want === "all" || (want === "bad" ? state !== "ok"
-          : state === want || (want === "unknown" && (state === "node" || state === "stale"))));
+        var chip = cells[e.id];
+        chip.set(ev, e.id);
+        var visible = filter.test([chip.text.textContent].concat(texts[e.id])) && SD.lookPicked(want, ev.look[e.id]);
         rows[e.id].hidden = !visible;
         rows[e.id].className = "click" + (e.id === ctx.route.detail ? " sel" : "");
         if (visible) { shown.push(e); }
@@ -73,6 +77,6 @@
     var again = SD.debounce(function () { if (ctx.ev) { update(ctx.ev); } }, 120);
     filter.on(again);
     pick.addEventListener("change", again);
-    return { node: node, update: update };
+    return { node: node, update: update, leave: function () { ctx.poller.unwatch("list"); } };
   } });
 })(SD);
