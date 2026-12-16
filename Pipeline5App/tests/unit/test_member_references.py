@@ -125,17 +125,17 @@ def test_an_untraceable_row_is_skipped():
 
 def test_the_ready_fc_xml_by_network():
     """A block PL5 renders READY (03 Zone Cumulative): every variable its rendered networks wire - the coil it writes
-    and the members it ANDs - located by network and its title."""
+    and the members it ANDs - located by network and its title (the member in C-052's spelling)."""
     rows = [{"script_type": "E1/2", "matrix_areas": ["AREA 1"], "areas_description": ["Infeed"],
              "name_in_db": name, "datablocks": ["01_Pushbutton"]} for name in ("PB_A", "PB_B")]
     table = builders.build_03_zone_cumulative(Database(rows))
     xml = xml_emit.EMIT_FUNCS["fc_xml"](table, ZONE, "03_Zone Cumulative")
     database = _db([("01_Pushbutton", "PB_A"), ("02_COM", "AREA 1 PUSHBUTTONS")], dbs=("01_Pushbutton", "02_COM"))
     eq([(b, w) for b, w, _p in mr.references(database, ready_xml={"03_Zone Cumulative": xml})],
-       [("03_Zone Cumulative", "network 1 (AREA 1 PB - Infeed)")] * 3, "the two inputs and the coil")
+       [("03_Zone Cumulative", "network 1 (AREA 1 E-STOP_PUSHBUTTONS - Infeed)")] * 3, "the two inputs and the coil")
     eq(mr.undeclared(database, mr.references(database, ready_xml={"03_Zone Cumulative": xml})),
-       [("03_Zone Cumulative", "network 1 (AREA 1 PB - Infeed)", '"01_Pushbutton"."PB_B"'),
-        ("03_Zone Cumulative", "network 1 (AREA 1 PB - Infeed)", '"02_COM"."AREA 1 PB"')])
+       [("03_Zone Cumulative", "network 1 (AREA 1 E-STOP_PUSHBUTTONS - Infeed)", '"01_Pushbutton"."PB_B"'),
+        ("03_Zone Cumulative", "network 1 (AREA 1 E-STOP_PUSHBUTTONS - Infeed)", '"02_COM"."AREA 1 E-STOP_PUSHBUTTONS"')])
 
 
 def test_the_ready_scl_by_region():

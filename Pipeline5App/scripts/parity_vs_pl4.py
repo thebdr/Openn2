@@ -74,6 +74,9 @@ IF_-sheet insert, no ph200 fill) into a sandbox and compares it with the referen
         the slot `05_EM_STATE.{matrix_area}_AWAITING_RESET` (the CreationInfo CSV, software_blocks' key lists,
         software_block_members) and the member (db_members, 05_EM_STATE.xml) dropped from the PL5 side once its value
         is the row's / a reference area's `<area> AWAITING RESET` (counted) - any other value is left, a difference
+      * the Schmersal SFB-PN acknowledge block (C-056, 2026-12-15, user): `09_Schmersal Acknowledge` is PL5-only and
+        has rows only for Schmersal SFB-PN boxes - with none (the reference plant) its software_blocks row and
+        phase 800's `blk_builder_no_rows` WARN for it are dropped from the PL5 side, counted
 The verdict is the EXIT CODE (0 = parity): the policy lives in the command, not in log prose.
 
 Run:         <python> scripts/parity_vs_pl4.py
@@ -303,7 +306,7 @@ SANCTIONED = {"transfer_area_rows": 0, "tag_table_xml": 0, "interface_descriptio
               "device_types_copy": 0, "signal_paths_page": 0, "areas_table": 0, "renamed_tags": 0, "em_state_comments": 0,
               "pb_template": 0, "pb_rows": 0, "dr_channel_params": 0, "cm_template": 0, "cm_rows": 0, "cm_db": 0, "cm_db_rows": 0,
               "cm_db_numbers": 0, "cm_coverage": 0, "tia_version": 0, "web_app_files": 0, "encoder_members": 0,
-              "pw_bypass": 0, "encoder_fl": 0, "es_template": 0, "awaiting_reset": 0,
+              "pw_bypass": 0, "encoder_fl": 0, "es_template": 0, "awaiting_reset": 0, "schmersal_block": 0,
               "area_members": 0}
 _SIGNAL_PATHS = "ProjectDocumentation/Reports/io_signal_paths.html"
 _DEVICE_TYPES_COPY = _WORKSPACE + "Devices & networks/DeviceTypesDatabase.csv"
@@ -776,6 +779,26 @@ def _awaiting_reset(q_value: str) -> str:
     return q_value[:-2] + _AWAITING if q_value.endswith(" Q") else None
 
 
+_SCHMERSAL_BLOCK = "09_Schmersal Acknowledge"          # C-056: PL5-only, rows only for Schmersal SFB-PN boxes
+
+
+def _drop_schmersal_block(rel: str, data: bytes) -> bytes:
+    """C-056's 09_Schmersal Acknowledge out of the compared SSOT when it has no rows (the reference plant has no
+    Schmersal SFB-PN box; PL4 never had the block): its software_blocks row and phase 800's `blk_builder_no_rows`
+    WARN for it; counted. A row of software_block_members (a box in the reference) is left - a difference."""
+    name = os.path.basename(rel)
+    if name not in ("software_blocks.csv", "validation_issues.csv") or _SCHMERSAL_BLOCK.encode() not in data:
+        return data
+    text = data.decode("utf-8")
+    if name == "software_blocks.csv":
+        rx = rf"^[^,\r\n]*,{re.escape(_SCHMERSAL_BLOCK)},[^\r\n]*\r?\n"
+    else:
+        rx = rf"^[^,\r\n]*,800-blk_builder_no_rows,800,blk_builder_no_rows,WARN,{re.escape(_SCHMERSAL_BLOCK)},[^\r\n]*\r?\n"
+    text, n = re.subn(rx, "", text, flags=re.MULTILINE)
+    SANCTIONED["schmersal_block"] += n
+    return text.encode("utf-8")
+
+
 def _drop_awaiting_reset(rel: str, data: bytes) -> bytes:
     """PL5's reset request out of the compared files (C-054): the 04_ESTOP slot `_ES_SLOT` - the CreationInfo CSV's
     column, software_blocks' key lists, software_block_members' key - where its value is the row's `<area> AWAITING
@@ -1048,9 +1071,9 @@ def compare(a_root: str, b_root: str, label: str) -> list:
                 diffs.append(f"{label}: no #!openn header: {rel}")
         da = _norm_text(_renumber_after_cm_db(rel, _commissioning_v12(rel, _unpad_push_buttons(
             rel, _drop_em_state_comments(rel, _encoder_members(rel, open(a[rel], "rb").read()), pl5=False)))))
-        db = _norm_text(_drop_awaiting_reset(rel, _drop_pw_bypass(rel, _drop_cm_db(rel, _drop_em_state_comments(
+        db = _norm_text(_drop_schmersal_block(rel, _drop_awaiting_reset(rel, _drop_pw_bypass(rel, _drop_cm_db(rel, _drop_em_state_comments(
             rel, _restamp_renamed_rows(rel, _drop_interface_descriptions(rel, _strip_dr_params(
-                rel, _drop_transfer_areas(rel, raw_b)))), pl5=True)))))
+                rel, _drop_transfer_areas(rel, raw_b)))), pl5=True))))))
         if da != db:
             diffs.append(f"{label}: bytes differ: {rel}")
     return diffs
@@ -1121,7 +1144,8 @@ def main() -> int:
               f"encoder member name(s) read by functional unit + location; C-052: "
               f"{SANCTIONED['area_members']} area member name(s) read in the 1518F's spelling; C-054: "
               f"{SANCTIONED['es_template']} v1.2 04 template checked against Shared, {SANCTIONED['awaiting_reset']} "
-              f"AWAITING RESET slot / member mention(s) dropped)")
+              f"AWAITING RESET slot / member mention(s) dropped; C-056: {SANCTIONED['schmersal_block']} "
+              f"row(s) of the empty 09_Schmersal Acknowledge dropped)")
         return 0
 
 
