@@ -62,7 +62,7 @@
 </Sections></Interface>
       <IsIECCheckEnabled>false</IsIECCheckEnabled>
       <MemoryLayout>Optimized</MemoryLayout>
-      <Name>TEMPLATE--v1.1--04_ESTOP</Name>
+      <Name>TEMPLATE--v1.2--04_ESTOP</Name>
       <Namespace />
       <Number>26</Number>
       <ProgrammingLanguage>F_FBD</ProgrammingLanguage>
@@ -76,7 +76,8 @@
             <AttributeList>
               <Culture>en-US</Culture>
               <Text>v1.0 First Emission
-V1.1 Generalized, Cumulatives now live in 02_COM</Text>
+V1.1 Generalized, Cumulatives now live in 02_COM
+V1.2 ESTOP1 ACK_REQ wired to 05_EM_STATE AWAITING RESET</Text>
             </AttributeList>
           </MultilingualTextItem>
         </ObjectList>
@@ -138,6 +139,12 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
         <Component Name="!!05_EM_STATE.{matrix_area}_POWER_CUT$$" />
       </Symbol>
     </Access>
+    <Access Scope="GlobalVariable" UId="36">
+      <Symbol>
+        <Component Name="05_EM_STATE" />
+        <Component Name="!!05_EM_STATE.{matrix_area}_AWAITING_RESET$$" />
+      </Symbol>
+    </Access>
     <Part Name="A" UId="30">
       <TemplateValue Name="Card" Type="Cardinality">2</TemplateValue>
     </Part>
@@ -192,7 +199,7 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
     </Wire>
     <Wire UId="47">
       <NameCon UId="31" Name="ACK_REQ" />
-      <OpenCon UId="36" />
+      <IdentCon UId="36" />
     </Wire>
     <Wire UId="48">
       <NameCon UId="31" Name="DIAG" />
@@ -294,6 +301,12 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
         <Component Name="!!05_EM_STATE.{matrix_area}_POWER_CUT$$" />
       </Symbol>
     </Access>
+    <Access Scope="GlobalVariable" UId="36">
+      <Symbol>
+        <Component Name="05_EM_STATE" />
+        <Component Name="!!05_EM_STATE.{matrix_area}_AWAITING_RESET$$" />
+      </Symbol>
+    </Access>
     <Part Name="A" UId="30">
       <TemplateValue Name="Card" Type="Cardinality">2</TemplateValue>
     </Part>
@@ -348,7 +361,7 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
     </Wire>
     <Wire UId="47">
       <NameCon UId="31" Name="ACK_REQ" />
-      <OpenCon UId="36" />
+      <IdentCon UId="36" />
     </Wire>
     <Wire UId="48">
       <NameCon UId="31" Name="DIAG" />
@@ -456,6 +469,12 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
         <Component Name="!!05_EM_STATE.{matrix_area}_POWER_CUT$$" />
       </Symbol>
     </Access>
+    <Access Scope="GlobalVariable" UId="37">
+      <Symbol>
+        <Component Name="05_EM_STATE" />
+        <Component Name="!!05_EM_STATE.{matrix_area}_AWAITING_RESET$$" />
+      </Symbol>
+    </Access>
     <Part Name="A" UId="31">
       <TemplateValue Name="Card" Type="Cardinality">2</TemplateValue>
     </Part>
@@ -510,7 +529,7 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
     </Wire>
     <Wire UId="48">
       <NameCon UId="32" Name="ACK_REQ" />
-      <OpenCon UId="37" />
+      <IdentCon UId="37" />
     </Wire>
     <Wire UId="49">
       <NameCon UId="32" Name="DIAG" />
@@ -622,6 +641,12 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
         <Component Name="!!05_EM_STATE.{matrix_area}_POWER_CUT$$" />
       </Symbol>
     </Access>
+    <Access Scope="GlobalVariable" UId="37">
+      <Symbol>
+        <Component Name="05_EM_STATE" />
+        <Component Name="!!05_EM_STATE.{matrix_area}_AWAITING_RESET$$" />
+      </Symbol>
+    </Access>
     <Part Name="A" UId="31">
       <TemplateValue Name="Card" Type="Cardinality">2</TemplateValue>
     </Part>
@@ -676,7 +701,7 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
     </Wire>
     <Wire UId="48">
       <NameCon UId="32" Name="ACK_REQ" />
-      <OpenCon UId="37" />
+      <IdentCon UId="37" />
     </Wire>
     <Wire UId="49">
       <NameCon UId="32" Name="DIAG" />
@@ -794,6 +819,12 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
         <Component Name="!!05_EM_STATE.{matrix_area}_POWER_CUT$$" />
       </Symbol>
     </Access>
+    <Access Scope="GlobalVariable" UId="38">
+      <Symbol>
+        <Component Name="05_EM_STATE" />
+        <Component Name="!!05_EM_STATE.{matrix_area}_AWAITING_RESET$$" />
+      </Symbol>
+    </Access>
     <Part Name="A" UId="32">
       <TemplateValue Name="Card" Type="Cardinality">2</TemplateValue>
     </Part>
@@ -848,7 +879,7 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
     </Wire>
     <Wire UId="49">
       <NameCon UId="33" Name="ACK_REQ" />
-      <OpenCon UId="38" />
+      <IdentCon UId="38" />
     </Wire>
     <Wire UId="50">
       <NameCon UId="33" Name="DIAG" />
@@ -977,6 +1008,12 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
         <Component Name="!!05_EM_STATE.{matrix_area}_POWER_CUT$$" />
       </Symbol>
     </Access>
+    <Access Scope="GlobalVariable" UId="39">
+      <Symbol>
+        <Component Name="05_EM_STATE" />
+        <Component Name="!!05_EM_STATE.{matrix_area}_AWAITING_RESET$$" />
+      </Symbol>
+    </Access>
     <Part Name="A" UId="33">
       <TemplateValue Name="Card" Type="Cardinality">2</TemplateValue>
     </Part>
@@ -1031,7 +1068,7 @@ V1.1 Generalized, Cumulatives now live in 02_COM</Text>
     </Wire>
     <Wire UId="50">
       <NameCon UId="34" Name="ACK_REQ" />
-      <OpenCon UId="39" />
+      <IdentCon UId="39" />
     </Wire>
     <Wire UId="51">
       <NameCon UId="34" Name="DIAG" />

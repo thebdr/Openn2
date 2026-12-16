@@ -270,6 +270,13 @@ def _power_enabled(area) -> str:
     return f"{area} POWER ENABLED"
 
 
+def _awaiting_reset(area) -> str:
+    """The area's 05_EM_STATE reset request ([[C-054]]): its ESTOP1's ACK_REQ, written by 04_ESTOP (template v1.2) -
+    TRUE while the causes are healthy again and Q waits for the RESET acknowledge, the state the CPU web page shows
+    (the RESET member itself is a command pulse - user 2026-10-29)."""
+    return f"{area} AWAITING RESET"
+
+
 @builds("03_Diagnostic Nodes", emit="scl")
 def build_03_diagnostic_nodes(db: Database) -> Table:
     """One SCL assignment per PROFINET node - the PROFINET_NODES member mirror (user spec 2026-07-07):
@@ -304,7 +311,9 @@ def build_04_estop(db: Database) -> Table:
     STOP, reset required). TT01 ('Safety STOP', reset-not-required / ACK_NEC=FALSE) is reserved for the
     future. Per area: the 02_COM E-STOP_PUSHBUTTONS/CONTACTOR_FEEDBACKS cumulatives (always - in the template's
     PB/FDB slots) + DOORS/SAFETY_BREAKERS (only when the area has them), the 05_EM_STATE Q/Q_DELAYED/RESET state
-    members + the per-area POWER ENABLED coil, and the sorter's encoder-healthy SPEED_STATE_REC member (TT06 only) - of its own sorter, `_sorter_nn` ([[C-040]]).
+    members + the per-area POWER ENABLED coil, the AWAITING RESET member every network's ESTOP1 ACK_REQ writes
+    (v1.2, [[C-054]]), and the sorter's encoder-healthy SPEED_STATE_REC member (TT06 only) - of its own sorter,
+    `_sorter_nn` ([[C-040]]).
     TT06 references the area's DOORS and SAFETY_BREAKERS: a sorter area missing either gets NO row and a blocking
     `blk_estop_sorter_incomplete` FAIL naming it - an empty symbol slot would make the block generation refuse
     the whole block (FVT 2026-10-18: AREA 1, doorless, flagged sorter)."""
@@ -347,6 +356,7 @@ def build_04_estop(db: Database) -> Table:
             **{"05_EM_STATE.{matrix_area}_Q_DELAYED": f"{area} Q_Delayed"},
             **{"05_EM_STATE.{matrix_areas.1}_RESET": f"{area} RESET"},
             **{"05_EM_STATE.{matrix_area}_POWER_CUT": _power_enabled(area)},   # the template's slot name
+            **{"05_EM_STATE.{matrix_area}_AWAITING_RESET": _awaiting_reset(area)},   # ESTOP1 ACK_REQ (v1.2)
             **{"02_COM.{matrix_area} DOORS": f"{area} DOORS" if has_doors else ""},
             **{"02_COM.{matrix_area} SAFETY_BREAKERS": f"{area} SAFETY_BREAKERS" if has_breakers else ""},
             **{"SPEED_STATE_REC.SORTER_{index}_ENCODER_HEALTHY": encoder},
