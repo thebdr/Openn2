@@ -256,12 +256,12 @@ def test_builder_03_zone_cumulative_per_area_group():
          "name_in_db": "FDB_A", "datablocks": ["03_FDBACK"]},
     ]
     t = builders.build_03_zone_cumulative(Database(rows))
-    eq(len(t), 2, "AREA 1 has PB + FDB groups (no breakers/doors)")
+    eq(len(t), 2, "AREA 1 has E-STOP_PUSHBUTTONS + CONTACTOR_FEEDBACKS groups (no breakers/doors)")
     eq(t.rows[0]["nameOfDB"], "01_Pushbutton", "the leftmost DB from the list cell")
-    eq(t.rows[0]["02_COM.{db_element}"], "AREA 1 PB")
-    eq(t.rows[0]["NetworkComment"], "AREA 1 PB - Infeed", "element - description")
+    eq(t.rows[0]["02_COM.{db_element}"], "AREA 1 E-STOP_PUSHBUTTONS")
+    eq(t.rows[0]["NetworkComment"], "AREA 1 E-STOP_PUSHBUTTONS - Infeed", "element - description")
     eq(t.rows[0]["ITERATOR_STRINGS"], ["PB_A", "PB_B"], "exact-sized member iterator, no padding")
-    eq(t.rows[1]["02_COM.{db_element}"], "AREA 1 FDB")
+    eq(t.rows[1]["02_COM.{db_element}"], "AREA 1 CONTACTOR_FEEDBACKS")
 
 
 def test_builder_04_estop_feature_types():
@@ -291,6 +291,9 @@ def test_builder_04_estop_feature_types():
     eq(s["02_COM.{matrix_area} SAFETY_BREAKERS"], "AREA 1 SAFETY_BREAKERS")
     eq(s["SPEED_STATE_REC.SORTER_{index}_ENCODER_HEALTHY"], "SORTER_01_ENCODER_HEALTHY", "sorter-only")
     eq(s["05_EM_STATE.{matrix_area}_POWER_CUT"], "AREA 1 POWER ENABLED", "the power coil is per area")
+    eq((s["02_COM.{matrix_area} PB"], s["02_COM.{matrix_area} FDB"]),
+       ("AREA 1 E-STOP_PUSHBUTTONS", "AREA 1 CONTACTOR_FEEDBACKS"),
+       "the template's PB / FDB slots carry the 1518F's zone cumulatives (C-052)")
 
     eq(by["ESTOP_AREA 2"]["TemplateType"], "05", "doors + breakers, non-sorter -> TT05")
     eq(by["ESTOP_AREA 3"]["TemplateType"], "04", "breakers only -> TT04")
@@ -808,7 +811,8 @@ def test_single_row_e_joins_02_and_03():
              {"script_type": "KQ", "matrix_areas": ["AREA 1"], "areas_description": ["Infeed"],
               "name_in_db": "FDB_A", "datablocks": ["03_FDBACK"]}]
     t3 = builders.build_03_zone_cumulative(Database(rows3))
-    eq([r["02_COM.{db_element}"] for r in t3.rows], ["AREA 1 PB", "AREA 1 FDB"], "E makes the area's PB group")
+    eq([r["02_COM.{db_element}"] for r in t3.rows], ["AREA 1 E-STOP_PUSHBUTTONS", "AREA 1 CONTACTOR_FEEDBACKS"],
+       "E makes the area's E-STOP_PUSHBUTTONS group")
 
 
 def test_one_row_door_in_08_03_04():
@@ -838,7 +842,7 @@ def test_one_row_door_in_08_03_04():
              {"script_type": "KQ", "matrix_areas": ["AREA 2"], "areas_description": ["Carousel"],
               "name_in_db": "FDB_A", "datablocks": ["03_FDBACK"]}]
     eq([r["02_COM.{db_element}"] for r in builders.build_03_zone_cumulative(Database(rows3)).rows],
-       ["AREA 2 FDB", "AREA 2 DOORS"], "DI makes the area's DOORS group")
+       ["AREA 2 CONTACTOR_FEEDBACKS", "AREA 2 DOORS"], "DI makes the area's DOORS group")
     eq(builders.build_04_estop(Database(rows3)).rows[0]["TemplateType"], "03", "a doors-only area")
 
 
@@ -898,7 +902,44 @@ def test_shipped_pushbutton_members_take_e():
     ok("Emergency Push Button [ =ES-1 ]" in names and "Emergency Push Button [ =ES-2 ]" in names,
        f"both forms are 01_Pushbutton members: {names}")
     com = [m["name"] for m in g["02_COM"]["members"]]
-    ok("AREA 1 PB" in com and "AREA 2 PB" in com, f"both areas get a PB member: {com}")
+    ok("AREA 1 E-STOP_PUSHBUTTONS" in com and "AREA 2 E-STOP_PUSHBUTTONS" in com,
+       f"both areas get an E-STOP_PUSHBUTTONS member: {com}")
+
+
+def test_shipped_02_com_members_are_the_cpus():
+    """[[C-052]]: the SHIPPED 02_COM rules give FVT's areas exactly the members of the real program on the 1518F, in
+    its order (the CPU's PlcProgram.Browse, 2026-10-28) - and each zone cumulative is the very name 03 writes and
+    04_ESTOP reads (`<area> <label>` of ZONE_GROUPS)."""
+    from pipeline5.config import paths, loaders
+    from pipeline5.phases.datablocks import generator as datablocks
+    paths.use_system(SYSTEM)
+    defs = [d for d in loaders.load_db_definitions() if d["db_name"] == "02_COM"]
+    els = [e for e in loaders.load_db_elements() if e["db_name"] == "02_COM"]
+    a1, b, h, a2 = "AREA 1", "AREA 1_TRIB", "AREA 1_TRIH", "AREA 2"
+    rows = [{"uid": "e1", "script_type": "E", "combined_FLD": "=ES-1", "matrix_areas": [a1, b, h]},
+            {"uid": "e2", "script_type": "E1/2", "combined_FLD": "=ES-2", "matrix_areas": [a2]}]
+    rows += [{"uid": f"k{i}", "script_type": "KQ", "combined_FLD": f"=K{i}", "matrix_areas": [a]}
+             for i, a in enumerate((a1, b, h, a2))]
+    rows += [{"uid": "b1", "script_type": "B1/2", "combined_FLD": "=B1", "matrix_areas": [b, h]},
+             {"uid": "d1", "script_type": "DI", "combined_FLD": "=D1", "matrix_areas": [b]},
+             {"uid": "d2", "script_type": "DI1/2", "combined_FLD": "=D2", "matrix_areas": [h]}]
+    g, _inst, _f = datablocks.generate(rows, defs, els, loaders.load_db_types())
+    eq([m["name"] for m in g["02_COM"]["members"]],
+       ["AlwaysFALSE", "AlwaysTRUE", "No Operation",
+        "AREA 1 E-STOP_PUSHBUTTONS", "AREA 1_TRIB E-STOP_PUSHBUTTONS", "AREA 1_TRIH E-STOP_PUSHBUTTONS",
+        "AREA 2 E-STOP_PUSHBUTTONS",
+        "AREA 1 CONTACTOR_FEEDBACKS", "AREA 1_TRIB CONTACTOR_FEEDBACKS", "AREA 1_TRIH CONTACTOR_FEEDBACKS",
+        "AREA 2 CONTACTOR_FEEDBACKS",
+        "AREA 1_TRIB SAFETY_BREAKERS", "AREA 1_TRIH SAFETY_BREAKERS", "AREA 1_TRIB DOORS", "AREA 1_TRIH DOORS"],
+       "the 1518F's 02_COM, in its order")
+    eq([m["comment"] for m in g["02_COM"]["members"]
+        if m["name"] in ("AREA 2 E-STOP_PUSHBUTTONS", "AREA 2 CONTACTOR_FEEDBACKS")],
+       ["Zone cumulative: emergency push buttons - one per area that HAS E1/2 members",
+        "Zone cumulative: contactor feedback - one per area with KQ members"], "the comments kept")
+    zone = {r["02_COM.{db_element}"] for r in builders.build_03_zone_cumulative(Database(
+        [dict(r, name_in_db=r["uid"], datablocks=["X"]) for r in rows])).rows}
+    eq(zone, {m["name"] for m in g["02_COM"]["members"]} - {"AlwaysFALSE", "AlwaysTRUE", "No Operation"},
+       "03 writes every zone cumulative the DB declares, and no other")
 
 
 def test_shipped_em_state_members():
@@ -1005,8 +1046,8 @@ def test_builder_03_titles_from_the_areas_table():
     rows = [{"script_type": "E", "matrix_areas": ["AREA 1", "AREA 1_TRIB"], "areas_description": ["x", "AREA 2 (CAROUSEL)"],
              "name_in_db": "PB1", "datablocks": ["01_Pushbutton"]}]
     t = builders.build_03_zone_cumulative(Database(rows, areas=_fvt_areas()))
-    eq([r["NetworkComment"] for r in t.rows], ["AREA 1 PB - AREA 1 (TRIB+TRIH+TRIC)",
-                                               "AREA 1_TRIB PB - AREA 1 (TRIB+TRIH+TRIC)"], "the staged descriptions")
+    eq([r["NetworkComment"] for r in t.rows], ["AREA 1 E-STOP_PUSHBUTTONS - AREA 1 (TRIB+TRIH+TRIC)",
+       "AREA 1_TRIB E-STOP_PUSHBUTTONS - AREA 1 (TRIB+TRIH+TRIC)"], "the staged descriptions")
     eq(builders._area_descriptions(Database(rows)), {"AREA 1": "x", "AREA 1_TRIB": "AREA 2 (CAROUSEL)"},
        "no staged table: the rows' list, by position, as before")
 
@@ -1070,6 +1111,7 @@ if __name__ == "__main__":
         ("shipped_v12_template_lamp_slots", test_shipped_v12_template_lamp_slots),
         ("single_row_e_joins_02_and_03", test_single_row_e_joins_02_and_03),
         ("shipped_pushbutton_members_take_e", test_shipped_pushbutton_members_take_e),
+        ("shipped_02_com_members_are_the_cpus", test_shipped_02_com_members_are_the_cpus),
         ("shipped_em_state_members", test_shipped_em_state_members),
         ("area_descriptions_reads_list_cells", test_area_descriptions_reads_list_cells),
         ("builder_03_zone_cumulative_per_area_group", test_builder_03_zone_cumulative_per_area_group),
